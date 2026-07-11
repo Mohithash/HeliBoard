@@ -6,7 +6,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicReference
 
-class AiClient {
+class AiClient internal constructor(
+    private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+) {
     private val activeConnection = AtomicReference<HttpURLConnection?>()
     fun cancel() { activeConnection.getAndSet(null)?.disconnect() }
     fun complete(config: AiConfig, instruction: String, text: String): Result<String> = runCatching {
@@ -16,7 +18,7 @@ class AiClient {
         require(config.connectTimeoutMs in 5_000..120_000 && config.readTimeoutMs in 5_000..120_000) { "Invalid timeout" }
         val (url, body) = request(config, instruction, text)
         require(URL(url).protocol == "https") { "Only HTTPS provider URLs are allowed" }
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val connection = openConnection(URL(url)).apply {
             requestMethod = "POST"; connectTimeout = config.connectTimeoutMs; readTimeout = config.readTimeoutMs
             doOutput = true; setRequestProperty("Content-Type", "application/json")
             if (config.provider != AiProvider.GEMINI) setRequestProperty("Authorization", "Bearer ${config.apiKey}")
@@ -54,7 +56,7 @@ class AiClient {
         }
     }
 
-    private fun parse(provider: AiProvider, response: String): String {
+    internal fun parse(provider: AiProvider, response: String): String {
         val json = Json.parseToJsonElement(response).jsonObject
         return if (provider == AiProvider.GEMINI)
             json["candidates"]!!.jsonArray[0].jsonObject["content"]!!.jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content

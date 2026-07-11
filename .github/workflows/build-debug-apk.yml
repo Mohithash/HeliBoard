@@ -1,39 +1,83 @@
-name: Build debug APK
+name: Build and test debug APK
 
 on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "gradle.properties"
+      - "settings.gradle"
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debug-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@v4
 
-      - name: Set up JDK
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          distribution: temurin
+          java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v3
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Grant execute permission for gradlew
+      - name: Install pinned Android packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.0.13004108"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
-      - name: Build with Gradle
-        run: ./gradlew assembleDebug
+      - name: Run AI unit tests
+        run: ./gradlew testDebugNoMinifyUnitTest --tests "helium314.keyboard.ai.*" --stacktrace
 
-      - name: Upload APK
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Record debug checksum
+        run: sha256sum app/build/outputs/apk/debug/*.apk > app/build/outputs/apk/debug/SHA256SUMS.txt
+
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: HeliBoard-debug
-          path: app/build/outputs/apk/debug/*-debug*.apk
+          name: HeliBoard-debug-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Archive reports for failed job
+      - name: Upload reports after failure
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: reports
-          path: '*/build/reports'
-        if: ${{ failure() }}
+          name: debug-build-reports-${{ github.sha }}
+          path: "*/build/reports"
+          if-no-files-found: ignore
+          retention-days: 7

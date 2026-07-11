@@ -24,4 +24,24 @@ class AiToolsTest {
         val encoded = Json.encodeToString(config)
         assertFalse(encoded.contains("apiKey", true)); assertFalse(encoded.contains("typedText", true)); assertFalse(encoded.contains("history", true))
     }
+    @Test fun portableConfigRoundTripPreservesSafeSettings() {
+        val original = PortableAiConfig(
+            provider = "GEMINI",
+            models = mapOf("GEMINI" to "gemini-test"),
+            baseUrls = mapOf("GEMINI" to "https://example.test/v1"),
+            enabled = true,
+            consent = true,
+            deniedPackages = "com.example.private",
+            commands = listOf(StoredPromptCommand("Grammar", "@@", "Fix {{text}}")),
+            searches = emptyList(),
+            appLaunches = emptyList(),
+            triggerCleanup = TriggerCleanupMode.REMOVE_TRIGGER.name,
+            maxInputChars = 2000,
+            maxOutputTokens = 256,
+            requestTimeoutSeconds = 30,
+            dailyCap = 10,
+        )
+
+        assertEquals(original, AiConfigTransfer.parse(Json.encodeToString(original)))
+    }
 }
