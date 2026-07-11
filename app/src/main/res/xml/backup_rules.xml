@@ -1,2 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<full-backup-content><exclude domain="sharedpref" path="ai_secrets_no_backup.xml" /></full-backup-content>
+<full-backup-content>
+    <exclude domain="sharedpref" path="ai_secrets_no_backup.xml" />
+    <exclude domain="device_sharedpref" path="ai_secrets_no_backup.xml" />
+    <exclude domain="root" path="no_backup/root_clipboard.enc" />
+    <exclude domain="device_root" path="no_backup/root_clipboard.enc" />
+</full-backup-content>

@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class PortableAiConfig(
-    val version: Int = 3,
+    val version: Int = 4,
     val provider: String,
     val models: Map<String, String>,
     val baseUrls: Map<String, String>,
@@ -27,6 +27,9 @@ data class PortableAiConfig(
     val profile: String = AiProfile.PRIVATE.name,
     val allowCloudFallback: Boolean = false,
     val allowLocalHttp: Boolean = false,
+    val appListMode: String = AiAppListMode.DENYLIST.name,
+    val allowedPackages: String = "",
+    val confirmTransmission: Boolean = true,
 )
 
 object AiConfigTransfer {
@@ -57,6 +60,9 @@ object AiConfigTransfer {
             profile = prefs.getString("ai_profile", AiProfile.PRIVATE.name)!!,
             allowCloudFallback = prefs.getBoolean("ai_allow_cloud_fallback", false),
             allowLocalHttp = prefs.getBoolean("ai_allow_local_http", false),
+            appListMode = prefs.getString("ai_app_list_mode", AiAppListMode.DENYLIST.name)!!,
+            allowedPackages = prefs.getString("ai_allowed_packages", "")!!,
+            confirmTransmission = prefs.getBoolean("ai_confirm_transmission", true),
         )
         return json.encodeToString(value)
     }
@@ -64,7 +70,7 @@ object AiConfigTransfer {
     fun parse(text: String): PortableAiConfig {
         require(text.length <= 1_000_000) { "AI configuration file is too large" }
         val value = json.decodeFromString<PortableAiConfig>(text)
-        require(value.version in 1..3) { "Unsupported AI configuration version" }
+        require(value.version in 1..4) { "Unsupported AI configuration version" }
         require(value.provider in providerNames) { "Unknown provider" }
         require(value.models.keys.all { it in providerNames } && value.baseUrls.keys.all { it in providerNames }) { "Unknown provider settings" }
         require(value.models.all { (provider, model) -> model.length <= 200 && (model.isNotBlank() || provider in setOf(AiProvider.OLLAMA.name, AiProvider.OPENAI_COMPATIBLE.name)) }) { "Invalid model" }
@@ -77,6 +83,8 @@ object AiConfigTransfer {
         }) { "Invalid provider URL" }
         require(value.profile in AiProfile.entries.map { it.name }) { "Unknown provider profile" }
         require(value.deniedPackages.length <= 20_000) { "App denylist is too large" }
+        require(value.allowedPackages.length <= 20_000) { "App allowlist is too large" }
+        require(value.appListMode in AiAppListMode.entries.map { it.name }) { "Unknown app-list mode" }
         require(value.triggerCleanup in TriggerCleanupMode.entries.map { it.name }) { "Unknown trigger cleanup mode" }
         require(value.maxInputChars in 100..20_000) { "Invalid input limit" }
         require(value.maxOutputTokens in 16..4096) { "Invalid output limit" }
@@ -117,6 +125,9 @@ object AiConfigTransfer {
             .putString("ai_profile", value.profile)
             .putBoolean("ai_allow_cloud_fallback", value.allowCloudFallback)
             .putBoolean("ai_allow_local_http", value.allowLocalHttp)
+            .putString("ai_app_list_mode", value.appListMode)
+            .putString("ai_allowed_packages", value.allowedPackages)
+            .putBoolean("ai_confirm_transmission", value.confirmTransmission)
             .putString("ai_prompt_commands_v1", json.encodeToString(value.commands))
             .putString("ai_search_commands_v1", json.encodeToString(value.searches))
             .putString("ai_app_commands_v1", json.encodeToString(value.appLaunches))
@@ -164,6 +175,9 @@ object AiConfigTransfer {
             if (current.profile != incoming.profile) add("provider profile")
             if (current.allowCloudFallback != incoming.allowCloudFallback) add("cloud fallback")
             if (current.allowLocalHttp != incoming.allowLocalHttp) add("local HTTP")
+            if (current.appListMode != incoming.appListMode) add("app-list mode")
+            if (current.allowedPackages != incoming.allowedPackages) add("allowed apps")
+            if (current.confirmTransmission != incoming.confirmTransmission) add("transmission confirmation")
         },
         commands = collectionDiff(current.commands, incoming.commands) { it.trigger },
         searches = collectionDiff(current.searches, incoming.searches) { it.trigger },

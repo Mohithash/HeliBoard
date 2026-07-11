@@ -1,2 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<data-extraction-rules><cloud-backup><exclude domain="sharedpref" path="ai_secrets_no_backup.xml" /></cloud-backup><device-transfer><exclude domain="sharedpref" path="ai_secrets_no_backup.xml" /></device-transfer></data-extraction-rules>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="ai_secrets_no_backup.xml" />
+        <exclude domain="device_sharedpref" path="ai_secrets_no_backup.xml" />
+        <exclude domain="root" path="no_backup/root_clipboard.enc" />
+        <exclude domain="device_root" path="no_backup/root_clipboard.enc" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="ai_secrets_no_backup.xml" />
+        <exclude domain="device_sharedpref" path="ai_secrets_no_backup.xml" />
+        <exclude domain="root" path="no_backup/root_clipboard.enc" />
+        <exclude domain="device_root" path="no_backup/root_clipboard.enc" />
+    </device-transfer>
+</data-extraction-rules>

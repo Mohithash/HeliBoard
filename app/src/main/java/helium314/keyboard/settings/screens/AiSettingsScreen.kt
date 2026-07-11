@@ -38,6 +38,9 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
     var allowCloudFallback by remember { mutableStateOf(prefs.getBoolean("ai_allow_cloud_fallback", false)) }
     var profile by remember { mutableStateOf(runCatching { AiProfile.valueOf(prefs.getString("ai_profile", AiProfile.PRIVATE.name)!!) }.getOrDefault(AiProfile.PRIVATE)) }
     var deniedPackages by remember { mutableStateOf(prefs.getString("ai_denied_packages", "").orEmpty()) }
+    var allowedPackages by remember { mutableStateOf(prefs.getString("ai_allowed_packages", "").orEmpty()) }
+    var appListMode by remember { mutableStateOf(runCatching { AiAppListMode.valueOf(prefs.getString("ai_app_list_mode", "DENYLIST")!!) }.getOrDefault(AiAppListMode.DENYLIST)) }
+    var confirmTransmission by remember { mutableStateOf(prefs.getBoolean("ai_confirm_transmission", true)) }
     var cleanupMode by remember { mutableStateOf(runCatching { TriggerCleanupMode.valueOf(prefs.getString("ai_trigger_cleanup", "KEEP")!!) }.getOrDefault(TriggerCleanupMode.KEEP)) }
     var maxInput by remember { mutableStateOf(prefs.getInt("ai_max_input_chars", 4000).toString()) }
     var maxOutput by remember { mutableStateOf(prefs.getInt("ai_max_output_tokens", 512).toString()) }
@@ -70,8 +73,19 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
             Text(stringResource(R.string.ai_privacy_summary))
             Row { Checkbox(consent, { consent = it; prefs.edit { putBoolean("ai_remote_consent", it) } }); Text(stringResource(R.string.ai_consent_label), Modifier.padding(top = 12.dp)) }
             Row { Switch(enabled, { enabled = it; prefs.edit { putBoolean("ai_remote_enabled", it) } }, enabled = consent || provider == AiProvider.LOCAL); Text(stringResource(R.string.ai_enable_commands), Modifier.padding(start = 12.dp, top = 12.dp)) }
-            OutlinedTextField(deniedPackages, { deniedPackages = it }, label = { Text(stringResource(R.string.ai_blocked_apps_label)) },
-                supportingText = { Text(stringResource(R.string.ai_blocked_apps_support)) }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { AiAppListMode.entries.forEach { mode ->
+                FilterChip(appListMode == mode, { appListMode = mode; prefs.edit { putString("ai_app_list_mode", mode.name) } },
+                    label = { Text(stringResource(if (mode == AiAppListMode.DENYLIST) R.string.ai_denylist_mode else R.string.ai_allowlist_mode)) })
+            } }
+            if (appListMode == AiAppListMode.DENYLIST) {
+                OutlinedTextField(deniedPackages, { deniedPackages = it }, label = { Text(stringResource(R.string.ai_blocked_apps_label)) },
+                    supportingText = { Text(stringResource(R.string.ai_blocked_apps_support)) }, modifier = Modifier.fillMaxWidth())
+            } else {
+                OutlinedTextField(allowedPackages, { allowedPackages = it }, label = { Text(stringResource(R.string.ai_allowed_apps_label)) },
+                    supportingText = { Text(stringResource(R.string.ai_allowed_apps_support)) }, modifier = Modifier.fillMaxWidth())
+            }
+            Row { Switch(confirmTransmission, { confirmTransmission = it; prefs.edit { putBoolean("ai_confirm_transmission", it) } });
+                Text(stringResource(R.string.ai_confirm_each_request), Modifier.padding(start = 12.dp, top = 12.dp)) }
             Text(stringResource(R.string.ai_trigger_cleanup_title))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { TriggerCleanupMode.entries.forEach { mode -> FilterChip(cleanupMode == mode, {
                 cleanupMode = mode; prefs.edit { putString("ai_trigger_cleanup", mode.name) } }, label = { Text(stringResource(mode.labelResource())) }) } }
@@ -106,7 +120,9 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                     maxInput = safeLimits.maxInputChars.toString(); maxOutput = safeLimits.maxOutputTokens.toString()
                     timeout = safeLimits.timeoutSeconds.toString(); dailyCap = safeLimits.dailyCap.toString()
                     prefs.edit { putString("ai_provider", provider.name); putString("ai_model_${provider.name}", model); putString("ai_url_${provider.name}", baseUrl) }
-                    prefs.edit { putString("ai_denied_packages", deniedPackages.split(',').map(String::trim).filter(String::isNotBlank).joinToString(",")) }
+                    fun normalized(value: String) = value.split(',').map(String::trim).filter(String::isNotBlank).joinToString(",")
+                    prefs.edit { putString("ai_denied_packages", normalized(deniedPackages)); putString("ai_allowed_packages", normalized(allowedPackages));
+                        putString("ai_app_list_mode", appListMode.name); putBoolean("ai_confirm_transmission", confirmTransmission) }
                     prefs.edit { putInt("ai_max_input_chars", safeLimits.maxInputChars); putInt("ai_max_output_tokens", safeLimits.maxOutputTokens); putInt("ai_request_timeout_seconds", safeLimits.timeoutSeconds); putInt("ai_daily_cap", safeLimits.dailyCap) }
                     secrets.put(provider, apiKey); status = context.getString(R.string.ai_status_saved)
                 }) { Text(stringResource(R.string.ai_save)) }
@@ -173,6 +189,7 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
             HorizontalDivider()
             Text(stringResource(R.string.ai_before_using_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ai_before_using_summary))
+            RootClipboardSettingsSection()
         }
     }
     if (showCommandDialog) CommandEditorDialog(commands.getOrNull(editingIndex ?: -1), commands, onDismiss = { showCommandDialog = false }) { value ->
@@ -189,7 +206,8 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                 runCatching { AiConfigTransfer.apply(context, incoming) }.onSuccess {
                     provider = AiProvider.valueOf(it.provider); model = it.models[provider.name] ?: provider.defaultModel
                     baseUrl = it.baseUrls[provider.name] ?: provider.defaultBaseUrl; apiKey = secrets.get(provider).orEmpty()
-                    enabled = it.enabled; consent = it.consent; deniedPackages = it.deniedPackages
+                    enabled = it.enabled; consent = it.consent; deniedPackages = it.deniedPackages; allowedPackages = it.allowedPackages
+                    appListMode = AiAppListMode.valueOf(it.appListMode); confirmTransmission = it.confirmTransmission
                     cleanupMode = TriggerCleanupMode.valueOf(it.triggerCleanup); maxInput = it.maxInputChars.toString()
                     maxOutput = it.maxOutputTokens.toString(); timeout = it.requestTimeoutSeconds.toString(); dailyCap = it.dailyCap.toString()
                     commands = it.commands; searches = it.searches; appCommands = it.appLaunches

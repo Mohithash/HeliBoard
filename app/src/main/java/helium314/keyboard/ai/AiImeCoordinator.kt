@@ -4,11 +4,14 @@ package helium314.keyboard.ai
 import android.app.AlertDialog
 import android.os.Handler
 import android.os.Looper
+import android.os.Build
+import android.os.UserManager
 import android.view.WindowManager
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.RichInputConnection
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.utils.prefs
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -51,24 +54,27 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
     private fun tryInvoke() {
         undo = null
         val values = Settings.getValues() ?: return
-        val prefs = ime.prefs()
-        val denied = prefs.getString("ai_denied_packages", "").orEmpty().split(',').filter(String::isNotBlank).toSet()
-        val attributes = values.mInputAttributes
-        val policy = AiInvocationContext(
-            prefs.getBoolean("ai_remote_enabled", false), prefs.getBoolean("ai_remote_consent", false),
-            attributes.mIsPasswordField, attributes.mNoLearning, values.mIncognitoModeEnabled,
-            attributes.mTargetApplicationPackageName, denied, selectedProvider() != AiProvider.LOCAL,
-        )
+        val policy = invocationContext(values)
         if (!AiInvocationPolicy.allowed(policy)) return
         val limits = usageLimits()
         val before = connection.getTextBeforeCursor(limits.maxInputChars + 128, 0)?.toString() ?: return
         val match = AiCommandParser.find(before, AiCommandStore(ime).load().filter { it.enabled }.map { it.command() }) ?: return
         val config = config() ?: return
-        AiUsageGuard(ime).checkAndRecord(match.sourceText.length, limits, config.provider.name)?.let { showUsageError(it); return }
         val snapshot = EditorSnapshot(before, connection.expectedSelectionStart, connection.expectedSelectionEnd)
+        val transmitted = AiContextMinimizer.text(match.sourceText, limits.maxInputChars)
+        confirmTransmission(config, transmitted, {
+            val current = connection.getTextBeforeCursor(snapshot.beforeCursor.length, 0)?.toString()
+            AiEditorTransaction.isCurrent(snapshot, current, connection.expectedSelectionStart, connection.expectedSelectionEnd)
+        }) {
+            AiUsageGuard(ime).checkAndRecord(transmitted.length, limits, config.provider.name)?.let { showUsageError(it); return@confirmTransmission }
+            invokeCommand(match, snapshot, config, transmitted)
+        }
+    }
+
+    private fun invokeCommand(match: AiCommandMatch, snapshot: EditorSnapshot, config: AiConfig, transmitted: String) {
         val request = generation.incrementAndGet()
         val progress = attachedDialog(
-            AlertDialog.Builder(ime).setTitle(R.string.ai_working_title)
+            AlertDialog.Builder(ime).setTitle(R.string.ai_cloud_working_title)
                 .setMessage(ime.getString(R.string.ai_sending_provider, config.provider.name.lowercase()))
                 .setNegativeButton(R.string.ai_cancel) { _, _ -> cancel() }.setCancelable(false).create(),
         )
@@ -76,7 +82,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         worker.execute {
             val client = AiClient()
             activeClient = client
-            val result = client.complete(config, match.command.instruction.replace("{{text}}", match.sourceText), match.sourceText, match.command.kind)
+            val result = client.complete(config, AiContextMinimizer.instruction(match.command.instruction), transmitted, match.command.kind)
             main.post {
                 progress.dismiss()
                 if (activeClient === client) activeClient = null
@@ -130,16 +136,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
 
     private fun allowed(): Boolean {
         val values = Settings.getValues() ?: return false
-        val prefs = ime.prefs()
-        val attributes = values.mInputAttributes
-        val denied = prefs.getString("ai_denied_packages", "").orEmpty().split(',').filter(String::isNotBlank).toSet()
-        return AiInvocationPolicy.allowed(
-            AiInvocationContext(
-                prefs.getBoolean("ai_remote_enabled", false), prefs.getBoolean("ai_remote_consent", false),
-                attributes.mIsPasswordField, attributes.mNoLearning, values.mIncognitoModeEnabled,
-                attributes.mTargetApplicationPackageName, denied, selectedProvider() != AiProvider.LOCAL,
-            ),
-        )
+        return AiInvocationPolicy.allowed(invocationContext(values))
     }
 
     private fun invokeSelected(command: PromptCommand, selected: String) {
@@ -149,17 +146,26 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         if (start == end) return
         val config = config() ?: return
         val limits = usageLimits()
-        AiUsageGuard(ime).checkAndRecord(selected.length, limits, config.provider.name)?.let { showUsageError(it); return }
+        val transmitted = AiContextMinimizer.text(selected, limits.maxInputChars)
+        confirmTransmission(config, transmitted, {
+            connection.getSelectedText(0)?.toString() == selected && connection.expectedSelectionStart == start && connection.expectedSelectionEnd == end
+        }) {
+            AiUsageGuard(ime).checkAndRecord(transmitted.length, limits, config.provider.name)?.let { showUsageError(it); return@confirmTransmission }
+            invokeSelectedConfirmed(command, selected, transmitted, start, end, config)
+        }
+    }
+
+    private fun invokeSelectedConfirmed(command: PromptCommand, selected: String, transmitted: String, start: Int, end: Int, config: AiConfig) {
         val request = generation.incrementAndGet()
         val progress = attachedDialog(
-            AlertDialog.Builder(ime).setTitle(R.string.ai_working_title).setMessage(R.string.ai_processing_selection)
+            AlertDialog.Builder(ime).setTitle(R.string.ai_cloud_working_title).setMessage(R.string.ai_processing_selection)
                 .setNegativeButton(R.string.ai_cancel) { _, _ -> cancel() }.setCancelable(false).create(),
         )
         progress.show()
         worker.execute {
             val client = AiClient()
             activeClient = client
-            val result = client.complete(config, command.instruction.replace("{{text}}", selected), selected, command.kind)
+            val result = client.complete(config, AiContextMinimizer.instruction(command.instruction), transmitted, command.kind)
             main.post {
                 progress.dismiss()
                 if (activeClient === client) activeClient = null
@@ -214,6 +220,50 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
                 }
                 undo = null
             }.setNegativeButton(R.string.ai_done) { _, _ -> undo = null }.create()
+        attachedDialog(dialog).show()
+    }
+
+    private fun invocationContext(values: SettingsValues): AiInvocationContext {
+        val prefs = ime.prefs()
+        fun packages(key: String) = prefs.getString(key, "").orEmpty().split(',').map(String::trim).filter(String::isNotBlank).toSet()
+        val packageName = values.mInputAttributes.mTargetApplicationPackageName
+        val mode = runCatching { AiAppListMode.valueOf(prefs.getString("ai_app_list_mode", AiAppListMode.DENYLIST.name)!!) }
+            .getOrDefault(AiAppListMode.DENYLIST)
+        return AiInvocationContext(
+            enabled = prefs.getBoolean("ai_remote_enabled", false),
+            consent = prefs.getBoolean("ai_remote_consent", false),
+            password = values.mInputAttributes.mIsPasswordField,
+            noLearning = values.mInputAttributes.mNoLearning,
+            incognito = values.mIncognitoModeEnabled,
+            packageName = packageName,
+            deniedPackages = packages("ai_denied_packages"),
+            requiresRemoteConsent = selectedProvider() != AiProvider.LOCAL,
+            appListMode = mode,
+            allowedPackages = packages("ai_allowed_packages"),
+            workProfile = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                ime.getSystemService(UserManager::class.java).isManagedProfile,
+            highRiskApp = AiInvocationPolicy.isHighRiskPackage(packageName),
+        )
+    }
+
+    private fun confirmTransmission(config: AiConfig, exactText: String, stillCurrent: () -> Boolean, onConfirmed: () -> Unit) {
+        fun proceed() {
+            if (!stillCurrent()) {
+                showError(ime.getString(R.string.ai_editor_changed))
+                return
+            }
+            onConfirmed()
+        }
+        if (config.provider == AiProvider.LOCAL || !ime.prefs().getBoolean("ai_confirm_transmission", true)) {
+            proceed()
+            return
+        }
+        val preview = AiTransmissionPreview(AiExecutionLocation.CLOUD, config.provider.name, exactText)
+        val dialog = AlertDialog.Builder(ime)
+            .setTitle(ime.getString(R.string.ai_cloud_confirmation_title, preview.provider.lowercase()))
+            .setMessage(ime.getString(R.string.ai_cloud_confirmation_message, preview.exactText))
+            .setPositiveButton(R.string.ai_send) { _, _ -> proceed() }
+            .setNegativeButton(R.string.ai_cancel, null).create()
         attachedDialog(dialog).show()
     }
 
