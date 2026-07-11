@@ -11,6 +11,13 @@ class AiUxStateTest {
         assertEquals(AiPanelState.UndoAvailable, AiPanelReducer.reduce(preview, AiPanelEvent.Accepted))
         assertEquals(AiPanelState.Hidden, AiPanelReducer.reduce(preview, AiPanelEvent.SessionEnded))
     }
+    @Test fun cancellationAlwaysHidesThePanel() {
+        assertEquals(AiPanelState.Hidden, AiPanelReducer.reduce(AiPanelState.Loading("Grammar"), AiPanelEvent.Cancel))
+        assertEquals(
+            AiPanelState.Hidden,
+            AiPanelReducer.reduce(AiPanelState.Preview("Grammar", "bad", "good"), AiPanelEvent.Cancel),
+        )
+    }
     @Test fun cleanupPlansAreExplicit() {
         assertEquals(0, AiCleanupPlanner.deleteLength(TriggerCleanupMode.KEEP, 2, 12))
         assertEquals(2, AiCleanupPlanner.deleteLength(TriggerCleanupMode.REMOVE_TRIGGER, 2, 12))
