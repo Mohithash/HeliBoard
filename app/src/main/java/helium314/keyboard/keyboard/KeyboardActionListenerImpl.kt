@@ -5,6 +5,7 @@ import android.text.InputType
 import android.util.SparseArray
 import android.view.KeyEvent
 import android.view.inputmethod.InputMethodSubtype
+import helium314.keyboard.ai.AiImeCoordinator
 import androidx.core.util.forEach
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
@@ -34,6 +35,7 @@ import kotlin.math.abs
 class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inputLogic: InputLogic) : KeyboardActionListener {
 
     private val connection = inputLogic.mConnection
+    private val aiCoordinator by lazy { AiImeCoordinator(latinIME, connection) }
     private val emojiAltPhysicalKeyDetector by lazy { EmojiAltPhysicalKeyDetector(latinIME.resources) }
 
     // We expect to have only one decoder in almost all cases, hence the default capacity of 1.
@@ -147,6 +149,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             Event.createSoftwareKeypressEvent(primaryCode, metaState, mkv.getKeyX(x), mkv.getKeyY(y), isKeyRepeat)
         }
         latinIME.onEvent(event)
+        aiCoordinator.afterCharacter(primaryCode)
         metaAfterCodeInput(primaryCode)
     }
 
