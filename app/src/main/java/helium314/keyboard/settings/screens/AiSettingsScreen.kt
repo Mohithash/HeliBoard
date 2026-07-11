@@ -34,6 +34,9 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
     var apiKey by remember(provider) { mutableStateOf(secrets.get(provider).orEmpty()) }
     var consent by remember { mutableStateOf(prefs.getBoolean("ai_remote_consent", false)) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("ai_remote_enabled", false)) }
+    var allowLocalHttp by remember { mutableStateOf(prefs.getBoolean("ai_allow_local_http", false)) }
+    var allowCloudFallback by remember { mutableStateOf(prefs.getBoolean("ai_allow_cloud_fallback", false)) }
+    var profile by remember { mutableStateOf(runCatching { AiProfile.valueOf(prefs.getString("ai_profile", AiProfile.PRIVATE.name)!!) }.getOrDefault(AiProfile.PRIVATE)) }
     var deniedPackages by remember { mutableStateOf(prefs.getString("ai_denied_packages", "").orEmpty()) }
     var cleanupMode by remember { mutableStateOf(runCatching { TriggerCleanupMode.valueOf(prefs.getString("ai_trigger_cleanup", "KEEP")!!) }.getOrDefault(TriggerCleanupMode.KEEP)) }
     var maxInput by remember { mutableStateOf(prefs.getInt("ai_max_input_chars", 4000).toString()) }
@@ -66,7 +69,7 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
             Text(stringResource(R.string.ai_byok_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ai_privacy_summary))
             Row { Checkbox(consent, { consent = it; prefs.edit { putBoolean("ai_remote_consent", it) } }); Text(stringResource(R.string.ai_consent_label), Modifier.padding(top = 12.dp)) }
-            Row { Switch(enabled, { enabled = it; prefs.edit { putBoolean("ai_remote_enabled", it) } }, enabled = consent); Text(stringResource(R.string.ai_enable_commands), Modifier.padding(start = 12.dp, top = 12.dp)) }
+            Row { Switch(enabled, { enabled = it; prefs.edit { putBoolean("ai_remote_enabled", it) } }, enabled = consent || provider == AiProvider.LOCAL); Text(stringResource(R.string.ai_enable_commands), Modifier.padding(start = 12.dp, top = 12.dp)) }
             OutlinedTextField(deniedPackages, { deniedPackages = it }, label = { Text(stringResource(R.string.ai_blocked_apps_label)) },
                 supportingText = { Text(stringResource(R.string.ai_blocked_apps_support)) }, modifier = Modifier.fillMaxWidth())
             Text(stringResource(R.string.ai_trigger_cleanup_title))
@@ -82,10 +85,20 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                 OutlinedTextField(dailyCap, { dailyCap = it.filter(Char::isDigit) }, label = { Text(stringResource(R.string.ai_daily_cap)) }, modifier = Modifier.weight(1f))
             }
             ProviderPicker(provider) { provider = it; model = prefs.getString("ai_model_${it.name}", it.defaultModel)!!; baseUrl = prefs.getString("ai_url_${it.name}", it.defaultBaseUrl)!!; apiKey = secrets.get(it).orEmpty() }
+            Text(if (provider == AiProvider.LOCAL) stringResource(R.string.ai_local_capabilities) else stringResource(R.string.ai_provider_remote_notice))
+            Text(stringResource(R.string.ai_profile_title), style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { AiProfile.entries.forEach { item ->
+                FilterChip(profile == item, { profile = item; prefs.edit { putString("ai_profile", item.name) } }, label = { Text(item.name.lowercase().replaceFirstChar(Char::uppercase)) })
+            } }
+            Row { Checkbox(allowCloudFallback, { allowCloudFallback = it; prefs.edit { putBoolean("ai_allow_cloud_fallback", it) } }); Text(stringResource(R.string.ai_cloud_fallback), Modifier.padding(top = 12.dp)) }
             OutlinedTextField(model, { model = it }, label = { Text(stringResource(R.string.ai_model)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text(stringResource(R.string.ai_base_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(apiKey, { apiKey = it }, label = { Text(stringResource(R.string.ai_api_key)) }, singleLine = true,
+            if (provider.requiresApiKey) OutlinedTextField(apiKey, { apiKey = it }, label = { Text(stringResource(R.string.ai_api_key)) }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            if (provider == AiProvider.OLLAMA) Row {
+                Checkbox(allowLocalHttp, { allowLocalHttp = it; prefs.edit { putBoolean("ai_allow_local_http", it) } })
+                Text(stringResource(R.string.ai_allow_local_http), Modifier.padding(top = 12.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     val safeLimits = AiUsageLimits(maxInput.toIntOrNull() ?: 4000, maxOutput.toIntOrNull() ?: 512,
@@ -97,14 +110,14 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                     prefs.edit { putInt("ai_max_input_chars", safeLimits.maxInputChars); putInt("ai_max_output_tokens", safeLimits.maxOutputTokens); putInt("ai_request_timeout_seconds", safeLimits.timeoutSeconds); putInt("ai_daily_cap", safeLimits.dailyCap) }
                     secrets.put(provider, apiKey); status = context.getString(R.string.ai_status_saved)
                 }) { Text(stringResource(R.string.ai_save)) }
-                OutlinedButton(enabled = consent && apiKey.isNotBlank(), onClick = {
+                OutlinedButton(enabled = (provider == AiProvider.LOCAL || consent) && (!provider.requiresApiKey || apiKey.isNotBlank()), onClick = {
                     status = context.getString(R.string.ai_status_testing)
                     scope.launch { status = withContext(Dispatchers.IO) {
                         val safeLimits = AiUsageLimits(maxInput.toIntOrNull() ?: 4000, maxOutput.toIntOrNull() ?: 512,
                             timeout.toIntOrNull() ?: 45, dailyCap.toIntOrNull() ?: 50).normalized()
-                        AiClient().complete(AiConfig(provider, model, baseUrl, apiKey, safeLimits.maxOutputTokens,
-                            minOf(15, safeLimits.timeoutSeconds) * 1000, safeLimits.timeoutSeconds * 1000),
-                            "Reply with only OK", "Connection test").fold({ context.getString(R.string.ai_status_connected) },
+                        AiClient().discoverModels(AiConfig(provider, model, baseUrl, apiKey, safeLimits.maxOutputTokens,
+                            minOf(15, safeLimits.timeoutSeconds) * 1000, safeLimits.timeoutSeconds * 1000, allowLocalHttp))
+                            .fold({ models -> context.getString(R.string.ai_status_models, models.take(8).joinToString()) },
                             { it.message ?: context.getString(R.string.ai_status_connection_failed) })
                     } }
                 }) { Text(stringResource(R.string.ai_test)) }
@@ -127,7 +140,7 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                         TextButton(onClick = { commands = commands.toMutableList().also { it.removeAt(index) }; commandStore.save(commands) }) { Text(stringResource(R.string.ai_delete)) }
                     } })
             }
-            OutlinedButton(onClick = { commands = DefaultPromptCommands.all.map { StoredPromptCommand(it.name, it.trigger, it.instruction) }; commandStore.save(commands) }) { Text(stringResource(R.string.ai_reset_commands)) }
+            OutlinedButton(onClick = { commands = AiCommandCrud.defaults(); commandStore.save(commands) }) { Text(stringResource(R.string.ai_reset_commands)) }
             HorizontalDivider()
             Text(stringResource(R.string.ai_tools_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ai_tools_summary))
@@ -191,7 +204,7 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
 @Composable private fun CommandEditorDialog(initial: StoredPromptCommand?, commands: List<StoredPromptCommand>, onDismiss: () -> Unit, onSave: (StoredPromptCommand) -> Unit) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }; var trigger by remember { mutableStateOf(initial?.trigger.orEmpty()) }
     var prompt by remember { mutableStateOf(initial?.prompt ?: "Rewrite this text:\n{{text}}") }
-    val draft = StoredPromptCommand(name, trigger, prompt, initial?.enabled ?: true)
+    val draft = StoredPromptCommand(name, trigger, prompt, initial?.enabled ?: true, initial?.kind ?: AiActionKind.IMPROVE)
     val others = commands.filterIndexed { index, _ -> initial == null || commands[index] !== initial }
     val error = AiCommandValidator.error(draft, listOf(draft) + others)
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(if (initial == null) R.string.ai_command_add_title else R.string.ai_command_edit_title)) },
@@ -228,7 +241,13 @@ private fun TriggerCleanupMode.labelResource() = when (this) {
 }
 
 @Composable private fun ProviderPicker(value: AiProvider, onChange: (AiProvider) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { AiProvider.entries.forEach {
-        FilterChip(selected = value == it, onClick = { onChange(it) }, label = { Text(it.name.lowercase().replaceFirstChar(Char::uppercase)) })
-    } }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        AiProvider.entries.chunked(3).forEach { providers ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { providers.forEach {
+                FilterChip(selected = value == it, onClick = { onChange(it) }, label = {
+                    Text(it.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase))
+                })
+            } }
+        }
+    }
 }

@@ -4,10 +4,11 @@ package helium314.keyboard.ai
 data class AiInvocationContext(
     val enabled: Boolean, val consent: Boolean, val password: Boolean, val noLearning: Boolean,
     val incognito: Boolean, val packageName: String?, val deniedPackages: Set<String>,
+    val requiresRemoteConsent: Boolean = true,
 )
 
 object AiInvocationPolicy {
-    fun allowed(context: AiInvocationContext) = context.enabled && context.consent && !context.password &&
+    fun allowed(context: AiInvocationContext) = context.enabled && (!context.requiresRemoteConsent || context.consent) && !context.password &&
         !context.noLearning && !context.incognito && context.packageName !in context.deniedPackages
 }
 

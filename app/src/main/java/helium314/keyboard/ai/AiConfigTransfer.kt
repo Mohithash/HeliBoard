@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class PortableAiConfig(
-    val version: Int = 2,
+    val version: Int = 3,
     val provider: String,
     val models: Map<String, String>,
     val baseUrls: Map<String, String>,
@@ -24,6 +24,9 @@ data class PortableAiConfig(
     val maxOutputTokens: Int = 512,
     val requestTimeoutSeconds: Int = 45,
     val dailyCap: Int = 50,
+    val profile: String = AiProfile.PRIVATE.name,
+    val allowCloudFallback: Boolean = false,
+    val allowLocalHttp: Boolean = false,
 )
 
 object AiConfigTransfer {
@@ -51,6 +54,9 @@ object AiConfigTransfer {
             maxOutputTokens = prefs.getInt("ai_max_output_tokens", 512),
             requestTimeoutSeconds = prefs.getInt("ai_request_timeout_seconds", 45),
             dailyCap = prefs.getInt("ai_daily_cap", 50),
+            profile = prefs.getString("ai_profile", AiProfile.PRIVATE.name)!!,
+            allowCloudFallback = prefs.getBoolean("ai_allow_cloud_fallback", false),
+            allowLocalHttp = prefs.getBoolean("ai_allow_local_http", false),
         )
         return json.encodeToString(value)
     }
@@ -58,11 +64,18 @@ object AiConfigTransfer {
     fun parse(text: String): PortableAiConfig {
         require(text.length <= 1_000_000) { "AI configuration file is too large" }
         val value = json.decodeFromString<PortableAiConfig>(text)
-        require(value.version in 1..2) { "Unsupported AI configuration version" }
+        require(value.version in 1..3) { "Unsupported AI configuration version" }
         require(value.provider in providerNames) { "Unknown provider" }
         require(value.models.keys.all { it in providerNames } && value.baseUrls.keys.all { it in providerNames }) { "Unknown provider settings" }
-        require(value.models.values.all { it.isNotBlank() && it.length <= 200 }) { "Invalid model" }
-        require(value.baseUrls.values.all { it.startsWith("https://") && it.length <= 2048 }) { "Provider URLs must use HTTPS" }
+        require(value.models.all { (provider, model) -> model.length <= 200 && (model.isNotBlank() || provider in setOf(AiProvider.OLLAMA.name, AiProvider.OPENAI_COMPATIBLE.name)) }) { "Invalid model" }
+        require(value.baseUrls.all { (provider, url) ->
+            url.length <= 2048 && when (provider) {
+                AiProvider.LOCAL.name -> url == AiProvider.LOCAL.defaultBaseUrl
+                AiProvider.OLLAMA.name -> url.startsWith("https://") || url.startsWith("http://")
+                else -> url.startsWith("https://")
+            }
+        }) { "Invalid provider URL" }
+        require(value.profile in AiProfile.entries.map { it.name }) { "Unknown provider profile" }
         require(value.deniedPackages.length <= 20_000) { "App denylist is too large" }
         require(value.triggerCleanup in TriggerCleanupMode.entries.map { it.name }) { "Unknown trigger cleanup mode" }
         require(value.maxInputChars in 100..20_000) { "Invalid input limit" }
@@ -101,6 +114,9 @@ object AiConfigTransfer {
             .putInt("ai_max_output_tokens", value.maxOutputTokens)
             .putInt("ai_request_timeout_seconds", value.requestTimeoutSeconds)
             .putInt("ai_daily_cap", value.dailyCap)
+            .putString("ai_profile", value.profile)
+            .putBoolean("ai_allow_cloud_fallback", value.allowCloudFallback)
+            .putBoolean("ai_allow_local_http", value.allowLocalHttp)
             .putString("ai_prompt_commands_v1", json.encodeToString(value.commands))
             .putString("ai_search_commands_v1", json.encodeToString(value.searches))
             .putString("ai_app_commands_v1", json.encodeToString(value.appLaunches))
@@ -145,6 +161,9 @@ object AiConfigTransfer {
             if (current.maxOutputTokens != incoming.maxOutputTokens) add("output limit")
             if (current.requestTimeoutSeconds != incoming.requestTimeoutSeconds) add("timeout")
             if (current.dailyCap != incoming.dailyCap) add("daily cap")
+            if (current.profile != incoming.profile) add("provider profile")
+            if (current.allowCloudFallback != incoming.allowCloudFallback) add("cloud fallback")
+            if (current.allowLocalHttp != incoming.allowLocalHttp) add("local HTTP")
         },
         commands = collectionDiff(current.commands, incoming.commands) { it.trigger },
         searches = collectionDiff(current.searches, incoming.searches) { it.trigger },

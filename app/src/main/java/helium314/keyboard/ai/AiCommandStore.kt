@@ -10,8 +10,9 @@ import kotlinx.serialization.json.Json
 
 @Serializable data class StoredPromptCommand(
     val name: String, val trigger: String, val prompt: String, val enabled: Boolean = true,
+    val kind: AiActionKind = AiActionKind.IMPROVE,
 ) {
-    fun command() = PromptCommand(name, trigger, prompt)
+    fun command() = PromptCommand(name, trigger, prompt, kind)
 }
 
 object AiCommandValidator {
@@ -32,7 +33,7 @@ object AiCommandCrud {
     fun update(items: List<StoredPromptCommand>, index: Int, item: StoredPromptCommand): List<StoredPromptCommand> =
         items.toMutableList().also { it[index] = item }.also { require(AiCommandValidator.error(item, it.filterIndexed { i, _ -> i != index }) == null) }
     fun delete(items: List<StoredPromptCommand>, index: Int) = items.toMutableList().also { it.removeAt(index) }.toList()
-    fun defaults() = DefaultPromptCommands.all.map { StoredPromptCommand(it.name, it.trigger, it.instruction) }
+    fun defaults() = DefaultPromptCommands.all.map { StoredPromptCommand(it.name, it.trigger, it.instruction, kind = it.kind) }
 }
 
 class AiCommandStore(context: Context) {

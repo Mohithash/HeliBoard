@@ -57,14 +57,14 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         val policy = AiInvocationContext(
             prefs.getBoolean("ai_remote_enabled", false), prefs.getBoolean("ai_remote_consent", false),
             attributes.mIsPasswordField, attributes.mNoLearning, values.mIncognitoModeEnabled,
-            attributes.mTargetApplicationPackageName, denied,
+            attributes.mTargetApplicationPackageName, denied, selectedProvider() != AiProvider.LOCAL,
         )
         if (!AiInvocationPolicy.allowed(policy)) return
         val limits = usageLimits()
         val before = connection.getTextBeforeCursor(limits.maxInputChars + 128, 0)?.toString() ?: return
         val match = AiCommandParser.find(before, AiCommandStore(ime).load().filter { it.enabled }.map { it.command() }) ?: return
         val config = config() ?: return
-        AiUsageGuard(ime).checkAndRecord(match.sourceText.length, limits)?.let { showUsageError(it); return }
+        AiUsageGuard(ime).checkAndRecord(match.sourceText.length, limits, config.provider.name)?.let { showUsageError(it); return }
         val snapshot = EditorSnapshot(before, connection.expectedSelectionStart, connection.expectedSelectionEnd)
         val request = generation.incrementAndGet()
         val progress = attachedDialog(
@@ -76,7 +76,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         worker.execute {
             val client = AiClient()
             activeClient = client
-            val result = client.complete(config, match.command.instruction.replace("{{text}}", match.sourceText), match.sourceText)
+            val result = client.complete(config, match.command.instruction.replace("{{text}}", match.sourceText), match.sourceText, match.command.kind)
             main.post {
                 progress.dismiss()
                 if (activeClient === client) activeClient = null
@@ -137,7 +137,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
             AiInvocationContext(
                 prefs.getBoolean("ai_remote_enabled", false), prefs.getBoolean("ai_remote_consent", false),
                 attributes.mIsPasswordField, attributes.mNoLearning, values.mIncognitoModeEnabled,
-                attributes.mTargetApplicationPackageName, denied,
+                attributes.mTargetApplicationPackageName, denied, selectedProvider() != AiProvider.LOCAL,
             ),
         )
     }
@@ -149,7 +149,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         if (start == end) return
         val config = config() ?: return
         val limits = usageLimits()
-        AiUsageGuard(ime).checkAndRecord(selected.length, limits)?.let { showUsageError(it); return }
+        AiUsageGuard(ime).checkAndRecord(selected.length, limits, config.provider.name)?.let { showUsageError(it); return }
         val request = generation.incrementAndGet()
         val progress = attachedDialog(
             AlertDialog.Builder(ime).setTitle(R.string.ai_working_title).setMessage(R.string.ai_processing_selection)
@@ -159,7 +159,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         worker.execute {
             val client = AiClient()
             activeClient = client
-            val result = client.complete(config, command.instruction.replace("{{text}}", selected), selected)
+            val result = client.complete(config, command.instruction.replace("{{text}}", selected), selected, command.kind)
             main.post {
                 progress.dismiss()
                 if (activeClient === client) activeClient = null
@@ -219,8 +219,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
 
     private fun config(): AiConfig? {
         val prefs = ime.prefs()
-        val provider = runCatching { AiProvider.valueOf(prefs.getString("ai_provider", AiProvider.OPENAI.name)!!) }
-            .getOrDefault(AiProvider.OPENAI)
+        val provider = selectedProvider()
         val limits = usageLimits()
         return AiConfig(
             provider,
@@ -230,8 +229,13 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
             limits.maxOutputTokens,
             minOf(15, limits.timeoutSeconds) * 1000,
             limits.timeoutSeconds * 1000,
-        ).takeIf { it.apiKey.isNotBlank() }
+            prefs.getBoolean("ai_allow_local_http", false),
+        ).takeIf { !provider.requiresApiKey || it.apiKey.isNotBlank() }
     }
+
+    private fun selectedProvider(): AiProvider = runCatching {
+        AiProvider.valueOf(ime.prefs().getString("ai_provider", AiProvider.OPENAI.name)!!)
+    }.getOrDefault(AiProvider.OPENAI)
 
     private fun usageLimits(): AiUsageLimits {
         val prefs = ime.prefs()
