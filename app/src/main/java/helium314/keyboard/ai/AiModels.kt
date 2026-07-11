@@ -12,6 +12,9 @@ data class AiConfig(
     val model: String,
     val baseUrl: String,
     val apiKey: String,
+    val maxOutputTokens: Int = 512,
+    val connectTimeoutMs: Int = 15_000,
+    val readTimeoutMs: Int = 45_000,
 )
 
 data class PromptCommand(val name: String, val trigger: String, val instruction: String)

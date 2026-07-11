@@ -20,7 +20,10 @@ Any future source-level reuse must retain copyright notices, source availability
 | Streaming/model discovery | Deferred | Direct REST intentionally keeps dependencies small. |
 | Web search commands | Implemented foundation | HTTPS `{{query}}` templates, privacy-conscious presets, and explicit ACTION_VIEW intents; full command editor remains future polish. |
 | App-launch commands | Implemented foundation | Explicit package launcher intents only; no QUERY_ALL_PACKAGES and Android visibility limits apply. |
-| AI configuration export/import | Implemented | SAF JSON schema v1 excludes API keys and all typed/prompt history. Imports are validated before applying. |
+| AI configuration export/import | Implemented | SAF JSON schema v2 (with v1 import compatibility) includes safeguards and cleanup preferences. A detailed add/change/remove preview precedes one atomic preferences commit. API keys, typed text, prompt history, and usage counters are excluded. |
+| Usage safeguards | Implemented | Bounded local input/output caps, connect/read timeout, and synchronized daily request cap; no prompt history is stored. |
+| Trigger cleanup | Implemented | Keep, remove trigger, or remove source+trigger after a confirmed successful external launch. Cleanup revalidates the editor snapshot; cancellation, launch failure, or stale state never consumes text. |
+| Inline AI panel | Architecture/test foundation | Reducer and lifecycle states are implemented; IME-attached dialog remains the runtime fallback pending a stable suggestion-strip host. |
 | Hooking or modifying other apps | Not suitable | Conflicts with HeliBoard's keyboard-native architecture and raises security/compatibility risk. |
 
 ## Security invariants
@@ -30,3 +33,5 @@ Any future source-level reuse must retain copyright notices, source availability
 - Remote AI is opt-in twice: disclosure consent and a separate enable switch.
 - A response is committed only if text-before-cursor and selection still exactly match the request snapshot.
 - Network failure, missing key, cancellation, or stale editor state leaves the original text untouched.
+- A new input session cancels the in-flight HTTP connection and dismisses any attached AI dialog.
+- Provider endpoints and imported base URLs must use HTTPS; output and timeout bounds are enforced at the client boundary.

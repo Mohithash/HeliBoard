@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.ai
+
+import android.content.Context
+import androidx.core.content.edit
+import java.util.Calendar
+
+data class AiUsageLimits(val maxInputChars: Int = 4000, val maxOutputTokens: Int = 512, val timeoutSeconds: Int = 45, val dailyCap: Int = 50) {
+    fun normalized() = AiUsageLimits(
+        maxInputChars.coerceIn(100, 20_000),
+        maxOutputTokens.coerceIn(16, 4096),
+        timeoutSeconds.coerceIn(5, 120),
+        dailyCap.coerceIn(0, 1000),
+    )
+}
+
+class AiUsageGuard(context: Context) {
+    private val prefs = context.getSharedPreferences("ai_usage_local", Context.MODE_PRIVATE)
+    @Synchronized fun checkAndRecord(inputLength: Int, limits: AiUsageLimits): AiUsageRejection? {
+        val safe = limits.normalized()
+        if (inputLength > safe.maxInputChars) return AiUsageRejection.INPUT_TOO_LONG
+        val calendar = Calendar.getInstance()
+        val today = "${calendar.get(Calendar.YEAR)}-${calendar.get(Calendar.DAY_OF_YEAR)}"
+        val saved = prefs.getString("date", "")
+        val count = if (saved == today) prefs.getInt("count", 0) else 0
+        if (safe.dailyCap > 0 && count >= safe.dailyCap) return AiUsageRejection.DAILY_CAP_REACHED
+        prefs.edit { putString("date", today); putInt("count", count + 1) }
+        return null
+    }
+}
+
+enum class AiUsageRejection { INPUT_TOO_LONG, DAILY_CAP_REACHED }
