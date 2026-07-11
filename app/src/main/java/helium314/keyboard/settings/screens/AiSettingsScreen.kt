@@ -32,6 +32,10 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
     var enabled by remember { mutableStateOf(prefs.getBoolean("ai_remote_enabled", false)) }
     var deniedPackages by remember { mutableStateOf(prefs.getString("ai_denied_packages", "").orEmpty()) }
     var status by remember { mutableStateOf<String?>(null) }
+    val commandStore = remember { AiCommandStore(context) }
+    var commands by remember { mutableStateOf(commandStore.load()) }
+    var editingIndex by remember { mutableStateOf<Int?>(null) }
+    var showCommandDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Scaffold(topBar = { TopAppBar(title = { Text("AI & prompt shortcuts") }, navigationIcon = { BackButton(onClickBack) }) }) { padding ->
@@ -66,8 +70,43 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
             Text("Built-in commands", style = MaterialTheme.typography.titleMedium)
             Text("Type a trigger after text. The original text must remain untouched if the request fails or is cancelled.")
             DefaultPromptCommands.all.forEach { Text("${it.trigger}  —  ${it.name}") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Manage commands", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { editingIndex = null; showCommandDialog = true }) { Text("Add") }
+            }
+            commands.forEachIndexed { index, command ->
+                ListItem(headlineContent = { Text(command.name) }, supportingContent = { Text("${command.trigger} · ${command.prompt}", maxLines = 2) },
+                    leadingContent = { Switch(command.enabled, { value -> commands = commands.toMutableList().also { it[index] = command.copy(enabled = value) }; commandStore.save(commands) }) },
+                    trailingContent = { Row {
+                        TextButton(onClick = { editingIndex = index; showCommandDialog = true }) { Text("Edit") }
+                        TextButton(onClick = { commands = commands.toMutableList().also { it.removeAt(index) }; commandStore.save(commands) }) { Text("Delete") }
+                    } })
+            }
+            OutlinedButton(onClick = { commands = DefaultPromptCommands.all.map { StoredPromptCommand(it.name, it.trigger, it.instruction) }; commandStore.save(commands) }) { Text("Reset default commands") }
         }
     }
+    if (showCommandDialog) CommandEditorDialog(commands.getOrNull(editingIndex ?: -1), commands, onDismiss = { showCommandDialog = false }) { value ->
+        val updated = commands.toMutableList()
+        editingIndex?.let { updated[it] = value } ?: updated.add(value)
+        commands = updated; commandStore.save(updated); showCommandDialog = false
+    }
+}
+
+@Composable private fun CommandEditorDialog(initial: StoredPromptCommand?, commands: List<StoredPromptCommand>, onDismiss: () -> Unit, onSave: (StoredPromptCommand) -> Unit) {
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }; var trigger by remember { mutableStateOf(initial?.trigger.orEmpty()) }
+    var prompt by remember { mutableStateOf(initial?.prompt ?: "Rewrite this text:\n{{text}}") }
+    val draft = StoredPromptCommand(name, trigger, prompt, initial?.enabled ?: true)
+    val others = commands.filterIndexed { index, _ -> initial == null || commands[index] !== initial }
+    val error = AiCommandValidator.error(draft, listOf(draft) + others)
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Add AI command" else "Edit AI command") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("Name") })
+            OutlinedTextField(trigger, { trigger = it }, label = { Text("Unique trigger") })
+            OutlinedTextField(prompt, { prompt = it }, label = { Text("Prompt template") }, minLines = 3,
+                supportingText = { Text("Use {{text}} where selected or typed text should appear. Without it, text is appended automatically.") })
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        } }, confirmButton = { TextButton(enabled = error == null, onClick = { onSave(draft) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 @Composable private fun ProviderPicker(value: AiProvider, onChange: (AiProvider) -> Unit) {

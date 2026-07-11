@@ -11,12 +11,12 @@ Any future source-level reuse must retain copyright notices, source availability
 |---|---|---|
 | BYOK providers | Implemented | OpenAI-compatible OpenAI/DeepSeek chat completions and Gemini generateContent. |
 | Prompt shortcut after typed text | Implemented, initial | `@@` and enabled stored triggers run after a committed `@`; result applies only to an unchanged editor snapshot. |
-| Grammar, improve, translate, summarize, explain, formal, casual | Implemented as defaults | Stored command schema supports enable/disable and custom prompt/trigger data. Settings editor UI remains deferred. |
+| Grammar, improve, translate, summarize, explain, formal, casual | Implemented | Defaults and custom actions can be managed in settings. |
 | Password/private/incognito protection | Implemented | Password, no-learning, incognito, disabled consent, and denied packages are rejected before text extraction/network. |
 | Per-app denylist | Implemented | Comma-separated Android package names in AI settings. |
-| Preview/accept/retry | Deferred | Long text should use preview before this is considered complete. Current triggers target the current sentence. |
-| Selected-text toolbar actions | Deferred | Requires a dedicated toolbar surface and selection lifecycle integration. |
-| Progress/cancel/undo UI | Deferred | Stale results are discarded; generation cancellation exists internally, but user controls and undo chip remain. |
+| Preview/accept/retry | Implemented | Typed and selected-text results require explicit acceptance. |
+| Selected-text toolbar actions | Implemented | Optional AI toolbar key lists all enabled default/custom commands after safety gating. |
+| Progress/cancel/undo UI | Implemented, initial | IME-attached dialogs provide cancellation and guarded one-level undo. An inline action strip would be more polished. |
 | Streaming/model discovery | Deferred | Direct REST intentionally keeps dependencies small. |
 | Hooking or modifying other apps | Not suitable | Conflicts with HeliBoard's keyboard-native architecture and raises security/compatibility risk. |
 

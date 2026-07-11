@@ -360,6 +360,7 @@
     <string name="full_right" tools:keep="@string/full_right">Full right</string>
     <string name="page_start" tools:keep="@string/page_start">Page start</string>
     <string name="page_end" tools:keep="@string/page_end">Page end</string>
+    <string name="ai" tools:keep="@string/ai">AI text actions</string>
     <string name="left" tools:keep="@string/left">Left</string>
     <string name="right" tools:keep="@string/right">Right</string>
     <string name="up" tools:keep="@string/up">Up</string>

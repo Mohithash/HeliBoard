@@ -20,4 +20,19 @@ class AiSafetyTest {
         val duplicate = StoredPromptCommand("Two", "@@", "Prompt")
         assertEquals("Trigger must be unique", AiCommandValidator.error(first, listOf(first, duplicate)))
     }
+    @Test fun commandCrud() {
+        val one = StoredPromptCommand("One", "@one", "{{text}}")
+        val added = AiCommandCrud.add(emptyList(), one)
+        assertEquals(one, added.single())
+        val updated = AiCommandCrud.update(added, 0, one.copy(name = "Updated"))
+        assertEquals("Updated", updated.single().name)
+        assertTrue(AiCommandCrud.delete(updated, 0).isEmpty())
+        assertTrue(AiCommandCrud.defaults().any { it.trigger == "@@" })
+    }
+    @Test fun undoRequiresUnchangedReplacementAndCursor() {
+        val undo = AiUndoRecord("bad@@", "good", 10)
+        assertTrue(AiUndoPolicy.valid(undo, "prefixgood", 10, 10))
+        assertFalse(AiUndoPolicy.valid(undo, "prefixchanged", 10, 10))
+        assertFalse(AiUndoPolicy.valid(undo, "prefixgood", 9, 9))
+    }
 }

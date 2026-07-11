@@ -128,6 +128,7 @@ object KeyCode {
 
     // heliboard only codes
     const val SYMBOL_ALPHA =              -10001
+    const val AI_ACTION =                 -10020
     const val TOGGLE_ONE_HANDED_MODE =    -10002
     const val TOGGLE_ONE_HANDED_MODE_2 =  -10003 // does the same as TOGGLE_ONE_HANDED_MODE (used to be start & stop)
     const val SWITCH_ONE_HANDED_MODE =    -10004

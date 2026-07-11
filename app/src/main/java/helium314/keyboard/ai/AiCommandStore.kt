@@ -26,12 +26,21 @@ object AiCommandValidator {
     }
 }
 
+object AiCommandCrud {
+    fun add(items: List<StoredPromptCommand>, item: StoredPromptCommand): List<StoredPromptCommand> =
+        (items + item).also { require(AiCommandValidator.error(item, items) == null) }
+    fun update(items: List<StoredPromptCommand>, index: Int, item: StoredPromptCommand): List<StoredPromptCommand> =
+        items.toMutableList().also { it[index] = item }.also { require(AiCommandValidator.error(item, it.filterIndexed { i, _ -> i != index }) == null) }
+    fun delete(items: List<StoredPromptCommand>, index: Int) = items.toMutableList().also { it.removeAt(index) }.toList()
+    fun defaults() = DefaultPromptCommands.all.map { StoredPromptCommand(it.name, it.trigger, it.instruction) }
+}
+
 class AiCommandStore(context: Context) {
     private val prefs = context.prefs()
     private val json = Json { ignoreUnknownKeys = true }
     fun load(): List<StoredPromptCommand> = prefs.getString(KEY, null)?.let {
         runCatching { json.decodeFromString<List<StoredPromptCommand>>(it) }.getOrNull()
-    } ?: DefaultPromptCommands.all.map { StoredPromptCommand(it.name, it.trigger, it.instruction) }
+    } ?: AiCommandCrud.defaults()
     fun save(commands: List<StoredPromptCommand>) {
         require(commands.all { AiCommandValidator.error(it, commands) == null })
         prefs.edit { putString(KEY, json.encodeToString(commands)) }

@@ -93,6 +93,7 @@ class KeyboardIconsSet private constructor() {
             "cut_key" to ToolbarKey.CUT.name.lowercase(Locale.US),
             "incognito_key" to ToolbarKey.INCOGNITO.name.lowercase(Locale.US),
             "settings_key" to ToolbarKey.SETTINGS.name.lowercase(Locale.US),
+            "ai_action_key" to ToolbarKey.AI.name.lowercase(Locale.US),
             "start_onehanded_mode_key" to ToolbarKey.ONE_HANDED.name.lowercase(Locale.US),
         )
 
@@ -156,6 +157,7 @@ class KeyboardIconsSet private constructor() {
                     ToolbarKey.PAGE_END -> R.drawable.ic_page_end
                     ToolbarKey.SPLIT -> R.drawable.ic_ime_switcher
                     ToolbarKey.BACKGROUND_GATHERING -> R.drawable.ic_settings_gesture
+                    ToolbarKey.AI -> R.drawable.ic_autocorrect
                 })
             }
         } }
@@ -219,6 +221,7 @@ class KeyboardIconsSet private constructor() {
                     ToolbarKey.PAGE_END -> R.drawable.ic_page_end
                     ToolbarKey.SPLIT -> R.drawable.ic_ime_switcher
                     ToolbarKey.BACKGROUND_GATHERING -> R.drawable.ic_settings_gesture
+                    ToolbarKey.AI -> R.drawable.ic_autocorrect
                 })
             }
         } }
@@ -282,6 +285,7 @@ class KeyboardIconsSet private constructor() {
                     ToolbarKey.PAGE_END -> R.drawable.ic_page_end_rounded
                     ToolbarKey.SPLIT -> R.drawable.ic_ime_switcher
                     ToolbarKey.BACKGROUND_GATHERING -> R.drawable.ic_settings_gesture
+                    ToolbarKey.AI -> R.drawable.ic_autocorrect
                 })
             }
         } }

@@ -4,8 +4,11 @@ package helium314.keyboard.ai
 import kotlinx.serialization.json.*
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicReference
 
 class AiClient {
+    private val activeConnection = AtomicReference<HttpURLConnection?>()
+    fun cancel() { activeConnection.getAndSet(null)?.disconnect() }
     fun complete(config: AiConfig, instruction: String, text: String): Result<String> = runCatching {
         require(config.apiKey.isNotBlank()) { "API key is missing" }
         val (url, body) = request(config, instruction, text)
@@ -14,12 +17,13 @@ class AiClient {
             doOutput = true; setRequestProperty("Content-Type", "application/json")
             if (config.provider != AiProvider.GEMINI) setRequestProperty("Authorization", "Bearer ${config.apiKey}")
         }
+        activeConnection.set(connection)
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         val response = (if (code in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (code !in 200..299) error("Provider request failed (HTTP $code)")
-        parse(config.provider, response).trim().ifBlank { error("Provider returned an empty response") }
+        parse(config.provider, response).trim().ifBlank { error("Provider returned an empty response") }.also { activeConnection.compareAndSet(connection, null) }
     }
 
     internal fun request(config: AiConfig, instruction: String, text: String): Pair<String, String> {
