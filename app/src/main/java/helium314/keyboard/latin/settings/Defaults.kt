@@ -71,7 +71,9 @@ object Defaults {
     const val PREF_SHOW_SUGGESTIONS = true
     const val PREF_ALWAYS_SHOW_SUGGESTIONS = false
     const val PREF_ALWAYS_SHOW_SUGGESTIONS_EXCEPT_WEB_TEXT = true
-    const val PREF_KEY_USE_PERSONALIZED_DICTS = true
+    // Learning typed text is privacy-sensitive. Keep it opt-in for new installs;
+    // existing users retain their explicitly stored preference.
+    const val PREF_KEY_USE_PERSONALIZED_DICTS = false
     const val PREF_KEY_USE_DOUBLE_SPACE_PERIOD = true
     const val PREF_BLOCK_POTENTIALLY_OFFENSIVE = true
     const val PREF_SHOW_LANGUAGE_SWITCH_KEY = false
