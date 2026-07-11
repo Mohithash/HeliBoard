@@ -780,6 +780,9 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onStartInput(final EditorInfo editorInfo, final boolean restarting) {
+        if (mKeyboardActionListener instanceof KeyboardActionListenerImpl) {
+            ((KeyboardActionListenerImpl)mKeyboardActionListener).onNewInputSession();
+        }
         mHandler.onStartInput(editorInfo, restarting);
     }
 

@@ -18,6 +18,9 @@ Any future source-level reuse must retain copyright notices, source availability
 | Selected-text toolbar actions | Implemented | Optional AI toolbar key lists all enabled default/custom commands after safety gating. |
 | Progress/cancel/undo UI | Implemented, initial | IME-attached dialogs provide cancellation and guarded one-level undo. An inline action strip would be more polished. |
 | Streaming/model discovery | Deferred | Direct REST intentionally keeps dependencies small. |
+| Web search commands | Implemented foundation | HTTPS `{{query}}` templates, privacy-conscious presets, and explicit ACTION_VIEW intents; full command editor remains future polish. |
+| App-launch commands | Implemented foundation | Explicit package launcher intents only; no QUERY_ALL_PACKAGES and Android visibility limits apply. |
+| AI configuration export/import | Implemented | SAF JSON schema v1 excludes API keys and all typed/prompt history. Imports are validated before applying. |
 | Hooking or modifying other apps | Not suitable | Conflicts with HeliBoard's keyboard-native architecture and raises security/compatibility risk. |
 
 ## Security invariants

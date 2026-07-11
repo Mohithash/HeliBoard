@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.screens
 
+import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +15,7 @@ import androidx.core.content.edit
 import helium314.keyboard.ai.*
 import helium314.keyboard.latin.utils.BackButton
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.settings.filePicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,7 +38,16 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
     var commands by remember { mutableStateOf(commandStore.load()) }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     var showCommandDialog by remember { mutableStateOf(false) }
+    val toolStore = remember { AiToolStore(context) }
+    var searches by remember { mutableStateOf(toolStore.searches()) }
+    var searchName by remember { mutableStateOf("") }; var searchTrigger by remember { mutableStateOf("") }; var searchUrl by remember { mutableStateOf("") }
+    var appCommands by remember { mutableStateOf(toolStore.apps()) }
+    var appName by remember { mutableStateOf("") }; var appTrigger by remember { mutableStateOf("") }; var appPackage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val exportPicker = filePicker { uri -> runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(AiConfigTransfer.export(context).toByteArray()) } }
+        .onSuccess { status = "AI configuration exported without API keys" }.onFailure { status = "Export failed" } }
+    val importPicker = filePicker { uri -> runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { AiConfigTransfer.import(context, it.readText()) } ?: error("Empty file") }
+        .onSuccess { imported -> commands = imported.commands; status = "Imported ${imported.commands.size} commands; API keys were unchanged" }.onFailure { status = "Import rejected: ${it.message}" } }
 
     Scaffold(topBar = { TopAppBar(title = { Text("AI & prompt shortcuts") }, navigationIcon = { BackButton(onClickBack) }) }) { padding ->
         Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -83,6 +94,38 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                     } })
             }
             OutlinedButton(onClick = { commands = DefaultPromptCommands.all.map { StoredPromptCommand(it.name, it.trigger, it.instruction) }; commandStore.save(commands) }) { Text("Reset default commands") }
+            HorizontalDivider()
+            Text("Search and app tools", style = MaterialTheme.typography.titleMedium)
+            Text("Privacy-conscious presets use DuckDuckGo, Brave Search, and Startpage. URLs open only after explicit action. App commands use explicit package names and remain subject to Android app-visibility limits.")
+            searches.forEachIndexed { index, item -> ListItem(headlineContent = { Text(item.name) }, supportingContent = { Text("${item.trigger} · ${item.urlTemplate}") },
+                leadingContent = { Switch(item.enabled, { value -> searches = searches.toMutableList().also { it[index] = item.copy(enabled = value) }; toolStore.saveSearches(searches) }) }) }
+            OutlinedTextField(searchName, { searchName = it }, label = { Text("Search name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(searchTrigger, { searchTrigger = it }, label = { Text("Search trigger") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(searchUrl, { searchUrl = it }, label = { Text("HTTPS URL with {{query}}") }, modifier = Modifier.fillMaxWidth())
+            val searchDraft = WebSearchCommand(searchName, searchTrigger, searchUrl)
+            val searchError = AiToolValidator.searchError(searchDraft, searches)
+            Button(enabled = searchError == null, onClick = { searches = searches + searchDraft; toolStore.saveSearches(searches); searchName = ""; searchTrigger = ""; searchUrl = "" }) { Text("Add search command") }
+            if (searchName.isNotBlank() || searchTrigger.isNotBlank() || searchUrl.isNotBlank()) searchError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Text("App-launch commands", style = MaterialTheme.typography.titleSmall)
+            appCommands.forEachIndexed { index, item -> ListItem(headlineContent = { Text(item.name) }, supportingContent = { Text("${item.trigger} · ${item.packageName}") },
+                trailingContent = { TextButton(onClick = { appCommands = appCommands.toMutableList().also { it.removeAt(index) }; toolStore.saveApps(appCommands) }) { Text("Delete") } }) }
+            OutlinedTextField(appName, { appName = it }, label = { Text("App name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(appTrigger, { appTrigger = it }, label = { Text("App trigger") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(appPackage, { appPackage = it }, label = { Text("Explicit package, e.g. com.example.app") }, modifier = Modifier.fillMaxWidth())
+            val appDraft = AppLaunchCommand(appName, appTrigger, appPackage)
+            val appError = AiToolValidator.appError(appDraft, appCommands)
+            Button(enabled = appError == null, onClick = { appCommands = appCommands + appDraft; toolStore.saveApps(appCommands); appName = ""; appTrigger = ""; appPackage = "" }) { Text("Add app command") }
+            if (appName.isNotBlank() || appTrigger.isNotBlank() || appPackage.isNotBlank()) appError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            HorizontalDivider()
+            Text("Configuration transfer", style = MaterialTheme.typography.titleMedium)
+            Text("Exports include provider names, models, URLs, commands, toggles, and denylist. API keys and typed text are never exported.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { exportPicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "heliboard-ai-config.json")) }) { Text("Export") }
+                OutlinedButton(onClick = { importPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")) }) { Text("Import") }
+            }
+            HorizontalDivider()
+            Text("Before using remote AI", style = MaterialTheme.typography.titleMedium)
+            Text("Add your provider key and review its pricing and data policy. Test it, enable remote commands, and add the AI key in Toolbar settings for selections. Use the app denylist for private apps and preview every result. Provider usage may cost money.")
         }
     }
     if (showCommandDialog) CommandEditorDialog(commands.getOrNull(editingIndex ?: -1), commands, onDismiss = { showCommandDialog = false }) { value ->

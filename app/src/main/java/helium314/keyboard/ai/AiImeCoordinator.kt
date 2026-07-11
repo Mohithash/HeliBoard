@@ -20,8 +20,8 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
     private var undo: AiUndoRecord? = null
 
     fun afterCharacter(codePoint: Int) {
-        if (codePoint != '@'.code) { undo = null; return }
-        main.post { tryInvoke() }
+        undo = null
+        main.post { if (!tryExternalTool()) tryInvoke() }
     }
 
     fun showSelectedTextActions() {
@@ -36,6 +36,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
     }
 
     fun cancel() { generation.incrementAndGet(); activeClient?.cancel(); activeClient = null; undo = null }
+    fun onNewInputSession() { cancel() }
 
     private fun tryInvoke() {
         undo = null
@@ -72,6 +73,26 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
                 }
             }
         }
+    }
+
+    private fun tryExternalTool(): Boolean {
+        if (!allowed()) return false
+        val before = connection.getTextBeforeCursor(4096, 0)?.toString() ?: return false
+        val store = AiToolStore(ime)
+        store.searches().filter { it.enabled }.sortedByDescending { it.trigger.length }.firstOrNull { before.endsWith(it.trigger) }?.let { command ->
+            val query = before.dropLast(command.trigger.length).substringAfterLast('\n').trim()
+            if (query.isBlank()) return false
+            val dialog = AlertDialog.Builder(ime).setTitle("Open ${command.name}?").setMessage("Search for:\n$query")
+                .setPositiveButton("Open") { _, _ -> runCatching { ime.startActivity(AiExternalActions.searchIntent(command, query).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                .setNegativeButton("Cancel", null).create(); attachedDialog(dialog).show(); return true
+        }
+        store.apps().filter { it.enabled }.sortedByDescending { it.trigger.length }.firstOrNull { before.endsWith(it.trigger) }?.let { command ->
+            val intent = AiExternalActions.appIntent(ime, command)
+            val dialog = AlertDialog.Builder(ime).setTitle("Open ${command.name}?").setMessage(if (intent == null) "App is unavailable or hidden by Android." else command.packageName)
+                .setPositiveButton(if (intent == null) "OK" else "Open") { _, _ -> intent?.let { ime.startActivity(it) } }.setNegativeButton("Cancel", null).create()
+            attachedDialog(dialog).show(); return true
+        }
+        return false
     }
 
     private fun allowed(): Boolean {
