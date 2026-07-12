@@ -2,6 +2,7 @@
 package helium314.keyboard.latin
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.os.Build
 import helium314.keyboard.keyboard.emoji.SupportedEmojis
 import helium314.keyboard.latin.define.DebugFlags
@@ -16,6 +17,7 @@ import helium314.keyboard.latin.utils.upgradeToolbarPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import helium314.keyboard.ai.local.LocalRuntimeProvider
 
 class App : Application() {
     override fun onCreate() {
@@ -24,6 +26,7 @@ class App : Application() {
         FoldableUtils.init(this)
         Settings.init(this)
         SubtypeSettings.init(this)
+        LocalRuntimeProvider.initialize(this)
 
         val scope = CoroutineScope(Dispatchers.Default)
         scope.launch { // do some uncritical work in background for faster startup
@@ -45,6 +48,18 @@ class App : Application() {
         transferOldPinnedClips(this) // todo: remove in a few months, maybe end 2026
         app = this
         Defaults.initDynamicDefaults(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Model mmap/native resources are reloadable. Release them when the keyboard process is
+        // backgrounded or the system is under pressure, without deleting the installed model.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) LocalRuntimeProvider.releaseMemory()
+    }
+
+    override fun onTerminate() {
+        LocalRuntimeProvider.close()
+        super.onTerminate()
     }
 
     companion object {

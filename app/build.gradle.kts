@@ -125,6 +125,10 @@ android {
 }
 
 dependencies {
+    // Stable ExecuTorch Android runtime. The Maven artifact is the official XNNPACK build;
+    // model weights/tokenizers are user-imported and are never bundled in the APK.
+    implementation("org.pytorch:executorch-android:1.3.1")
+
     // androidx
     implementation("androidx.core:core-ktx:1.17.0") // 1.18.0 requires minSdk 23
     implementation("androidx.recyclerview:recyclerview:1.4.0")

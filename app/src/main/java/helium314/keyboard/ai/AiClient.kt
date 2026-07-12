@@ -2,17 +2,26 @@
 package helium314.keyboard.ai
 
 import kotlinx.serialization.json.*
+import helium314.keyboard.ai.local.LocalCompletionEngine
+import helium314.keyboard.ai.local.LocalRuntimeProvider
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicReference
 
 class AiClient internal constructor(
+    private val localEngine: LocalCompletionEngine = LocalRuntimeProvider,
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     private val activeConnection = AtomicReference<HttpURLConnection?>()
-    fun cancel() { activeConnection.getAndSet(null)?.disconnect() }
-    fun complete(config: AiConfig, instruction: String, text: String, action: AiActionKind = AiActionKind.IMPROVE): Result<String> = runCatching {
-        if (config.provider == AiProvider.LOCAL) return LocalAiEngine().complete(action, text)
+    fun cancel() { activeConnection.getAndSet(null)?.disconnect(); localEngine.cancel() }
+    fun complete(
+        config: AiConfig,
+        instruction: String,
+        text: String,
+        action: AiActionKind = AiActionKind.IMPROVE,
+        onToken: (String) -> Unit = {},
+    ): Result<String> = runCatching {
+        if (config.provider == AiProvider.LOCAL) return localEngine.complete(action, text, config.maxOutputTokens, onToken)
         require(!config.provider.requiresApiKey || config.apiKey.isNotBlank()) { "API key is missing" }
         require(config.model.isNotBlank()) { "Model is missing" }
         require(config.maxOutputTokens in 16..4096) { "Invalid output token limit" }

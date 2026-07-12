@@ -37,6 +37,17 @@ class LocalAiProviderTest {
         assertTrue(AiInvocationPolicy.allowed(base.copy(requiresRemoteConsent = false)))
     }
 
+    @Test fun localProviderBypassesOnlyTransmissionConsent() {
+        val local = AiInvocationContext(true, false, false, false, false, "app", emptySet(), requiresRemoteConsent = false)
+        assertTrue(AiInvocationPolicy.allowed(local))
+        assertFalse(AiInvocationPolicy.allowed(local.copy(password = true)))
+        assertFalse(AiInvocationPolicy.allowed(local.copy(noLearning = true)))
+        assertFalse(AiInvocationPolicy.allowed(local.copy(incognito = true)))
+        assertFalse(AiInvocationPolicy.allowed(local.copy(deniedPackages = setOf("app"))))
+        assertFalse(AiInvocationPolicy.allowed(local.copy(workProfile = true)))
+        assertFalse(AiInvocationPolicy.allowed(local.copy(highRiskApp = true)))
+    }
+
     @Test fun modelDiscoveryParsesProviderShapes() {
         val client = AiClient()
         assertEquals(listOf("a", "b"), client.parseModels(AiProvider.OPENAI, "{\"data\":[{\"id\":\"b\"},{\"id\":\"a\"}]}"))
