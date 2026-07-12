@@ -69,6 +69,9 @@ public interface KeyboardActionListener {
      */
     void onTextInput(String text);
 
+    /** Inserts an encrypted-library snippet, including its form and cursor semantics when present. */
+    default boolean onSnippetInput(String itemId) { return false; }
+
     /** sends content (URI and description) */
     void onContent(InputContentInfoCompat content);
 

@@ -1650,6 +1650,23 @@ New dictionary:
     <string name="local_model_benchmark_result">Generation took %1$d ms. Result: %2$s</string>
     <string name="local_model_delete">Delete model</string>
     <string name="local_model_deleted">Model files deleted.</string>
+    <string name="clipboard_browser_history">History</string>
+    <string name="clipboard_browser_snippets">Snippets</string>
+    <string name="clipboard_browser_filter">Filter</string>
+    <string name="clipboard_browser_search">Search snippets</string>
+    <string name="clipboard_browser_empty">No clipboard history yet</string>
+    <string name="clipboard_browser_empty_snippets">No snippets match this view</string>
+    <string name="clipboard_browser_folder_filter">Folder: %1$s</string>
+    <string name="clipboard_browser_tag_filter">Tag: %1$s</string>
+    <string name="clipboard_browser_suggestion_description">Insert shortcut suggestion %1$s</string>
+    <string name="clipboard_browser_insert_description">Insert snippet %1$s. Shortcut %2$s</string>
+    <string name="clipboard_form_title">Fill snippet fields</string>
+    <string name="clipboard_form_preview">Preview</string>
+    <string name="clipboard_form_preview_title">Preview snippet</string>
+    <string name="clipboard_form_insert">Insert</string>
+    <string name="clipboard_form_use_clipboard_once">Use current clipboard once</string>
+    <string name="clipboard_form_clipboard_required">Choose clipboard access to preview this snippet</string>
+    <string name="clipboard_contact_deferred">Contact fields require an explicit picker and are not available in this build.</string>
     <!-- new strings should go above the section for gesture data gathering -->
     <string name="ai_inline_loading">AI request in progress</string>
     <string name="ai_inline_loading_action">%1$s is loading</string>

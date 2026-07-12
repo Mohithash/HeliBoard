@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    SPDX-License-Identifier: GPL-3.0-only
--->
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
 <helium314.keyboard.keyboard.clipboard.ClipboardHistoryView
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_gravity="bottom"
@@ -13,30 +10,55 @@
     android:background="@android:color/transparent"
     style="?attr/clipboardHistoryViewStyle">
 
-    <FrameLayout
+    <HorizontalScrollView
+        android:id="@+id/snippet_browser_controls_scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:fillViewport="true">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp">
+            <Button android:id="@+id/snippet_browser_history" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:text="@string/clipboard_browser_history" />
+            <Button android:id="@+id/snippet_browser_snippets" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:text="@string/clipboard_browser_snippets" />
+            <Button android:id="@+id/snippet_browser_filter" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:text="@string/clipboard_browser_filter" />
+            <EditText android:id="@+id/snippet_browser_search" android:layout_width="180dp" android:layout_height="44dp"
+                android:singleLine="true" android:hint="@string/clipboard_browser_search"
+                android:contentDescription="@string/clipboard_browser_search" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
+    <HorizontalScrollView
+        android:id="@+id/snippet_suggestions_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone">
+        <LinearLayout android:id="@+id/snippet_suggestions" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
         <TextView
             android:id="@+id/clipboard_empty_view"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:visibility="invisible"
-            android:text="¯\\_(ツ)_/¯"
-            tools:ignore="HardcodedText" />
-
+            android:text="@string/clipboard_browser_empty" />
         <helium314.keyboard.keyboard.clipboard.ClipboardHistoryRecyclerView
             android:id="@+id/clipboard_list"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"/>
-
+            android:orientation="vertical" />
     </FrameLayout>
 
     <helium314.keyboard.keyboard.MainKeyboardView
         android:id="@+id/bottom_row_keyboard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
-
 </helium314.keyboard.keyboard.clipboard.ClipboardHistoryView>

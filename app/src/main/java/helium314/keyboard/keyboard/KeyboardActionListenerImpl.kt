@@ -54,6 +54,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     fun onNewInputSession() = aiCoordinator.onNewInputSession()
 
+    override fun onSnippetInput(itemId: String): Boolean = textExpansionCoordinator.insert(itemId)
+
     override fun onPressKey(primaryCode: Int, repeatCount: Int, isSinglePointer: Boolean, hapticEvent: HapticEvent) {
         metaOnPressKey(primaryCode)
         keyboardSwitcher.onPressKey(primaryCode, isSinglePointer, latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
