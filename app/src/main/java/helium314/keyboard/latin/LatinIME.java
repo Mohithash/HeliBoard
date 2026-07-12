@@ -1599,6 +1599,18 @@ public class LatinIME extends InputMethodService implements
         mHandler.postResumeSuggestions(false);
     }
 
+    /** Hosts first-party keyboard panels (AI, clipboard) inside the suggestion strip. */
+    public boolean showAiInlinePanel(final View view) {
+        if (!hasSuggestionStripView() || view == null) return false;
+        mHandler.cancelResumeSuggestions();
+        mSuggestionStripView.setExternalSuggestionView(view, false);
+        return true;
+    }
+
+    public void hideAiInlinePanel() {
+        removeExternalSuggestions();
+    }
+
     private void loadKeyboard() {
         // Since we are switching languages, the most urgent thing is to let the keyboard graphics
         // update. LoadKeyboard does that, but we need to wait for buffer flip for it to be on

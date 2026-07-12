@@ -18,6 +18,19 @@ class AiUxStateTest {
             AiPanelReducer.reduce(AiPanelState.Preview("Grammar", "bad", "good"), AiPanelEvent.Cancel),
         )
     }
+    @Test fun streamingTransitionsPreserveLocationAndPreviewCandidates() {
+        val loading = AiPanelReducer.reduce(AiPanelState.Hidden, AiPanelEvent.Start("Reply", AiExecutionLocation.LAN))
+        val streaming = AiPanelReducer.reduce(loading, AiPanelEvent.Delta("Reply", "typing", AiExecutionLocation.LAN))
+        assertEquals(AiPanelState.Streaming("Reply", "typing", AiExecutionLocation.LAN), streaming)
+        val preview = AiPanelReducer.reduce(streaming, AiPanelEvent.Success("Reply", "hi", "yes", AiExecutionLocation.LAN, listOf("yes")))
+        assertEquals(AiPanelState.Preview("Reply", "hi", "yes", AiExecutionLocation.LAN, listOf("yes")), preview)
+    }
+    @Test fun textDiffMarksInsertionsAndDeletes() {
+        val diff = AiTextDiff.calculate("bad text", "good text")
+        assertTrue(diff.any { it.kind == AiDiffKind.DELETE && it.text.contains("bad") })
+        assertTrue(diff.any { it.kind == AiDiffKind.INSERT && it.text.contains("good") })
+        assertTrue(diff.any { it.kind == AiDiffKind.SAME && it.text.contains(" text") })
+    }
     @Test fun cleanupPlansAreExplicit() {
         assertEquals(0, AiCleanupPlanner.deleteLength(TriggerCleanupMode.KEEP, 2, 12))
         assertEquals(2, AiCleanupPlanner.deleteLength(TriggerCleanupMode.REMOVE_TRIGGER, 2, 12))

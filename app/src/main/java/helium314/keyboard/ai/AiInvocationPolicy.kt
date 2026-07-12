@@ -26,7 +26,7 @@ object AiInvocationPolicy {
     fun isHighRiskPackage(packageName: String?) = packageName?.lowercase()?.let { value -> highRiskTokens.any { it in value } } == true
 }
 
-enum class AiExecutionLocation { LOCAL, CLOUD }
+enum class AiExecutionLocation { LOCAL, LAN, CLOUD }
 
 data class AiTransmissionPreview(
     val location: AiExecutionLocation,

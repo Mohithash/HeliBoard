@@ -31,6 +31,16 @@ class AiUsageGuard(context: Context) {
         prefs.edit { putString("date_$safeId", today); putInt("count_$safeId", count + 1) }
         return null
     }
+
+    /** Content-free counters for the local dashboard. */
+    @Synchronized fun todayCounts(providerIds: Collection<String>): Map<String, Int> {
+        val calendar = Calendar.getInstance()
+        val today = "${calendar.get(Calendar.YEAR)}-${calendar.get(Calendar.DAY_OF_YEAR)}"
+        return providerIds.associateWith { providerId ->
+            val safeId = providerId.lowercase().replace(Regex("[^a-z0-9_.-]"), "_")
+            if (prefs.getString("date_$safeId", "") == today) prefs.getInt("count_$safeId", 0) else 0
+        }
+    }
 }
 
 enum class AiUsageRejection { INPUT_TOO_LONG, DAILY_CAP_REACHED }

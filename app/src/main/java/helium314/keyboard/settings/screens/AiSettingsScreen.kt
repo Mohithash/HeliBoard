@@ -47,10 +47,15 @@ fun AiAdvancedSettingsScreen(section: AiSettingsSection, onClickBack: () -> Unit
     var maxOutput by remember { mutableStateOf(prefs.getInt("ai_max_output_tokens", 512).toString()) }
     var timeout by remember { mutableStateOf(prefs.getInt("ai_request_timeout_seconds", 45).toString()) }
     var dailyCap by remember { mutableStateOf(prefs.getInt("ai_daily_cap", 50).toString()) }
+    var providerDailyCap by remember(provider) { mutableStateOf(prefs.getInt("ai_daily_cap_${provider.name}", prefs.getInt("ai_daily_cap", 50)).toString()) }
+    var inputPrice by remember(provider) { mutableStateOf(prefs.getString("ai_price_input_${provider.name}", "").orEmpty()) }
+    var outputPrice by remember(provider) { mutableStateOf(prefs.getString("ai_price_output_${provider.name}", "").orEmpty()) }
+    var priceCurrency by remember(provider) { mutableStateOf(prefs.getString("ai_price_currency_${provider.name}", "USD").orEmpty()) }
     var status by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<PortableAiConfig?>(null) }
     val commandStore = remember { AiCommandStore(context) }
     var commands by remember { mutableStateOf(commandStore.load()) }
+    var pinnedTriggers by remember { mutableStateOf(prefs.getString("ai_pinned_commands", "@@,@reply").orEmpty().split(',').map(String::trim).filter(String::isNotBlank).toSet()) }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     var showCommandDialog by remember { mutableStateOf(false) }
     val toolStore = remember { AiToolStore(context) }
@@ -147,13 +152,29 @@ fun AiAdvancedSettingsScreen(section: AiSettingsSection, onClickBack: () -> Unit
                 Checkbox(allowLocalHttp, { allowLocalHttp = it; prefs.edit { putBoolean("ai_allow_local_http", it) } })
                 Text(stringResource(R.string.ai_allow_local_http), Modifier.padding(top = 12.dp))
             }
+            OutlinedTextField(providerDailyCap, { providerDailyCap = it.filter(Char::isDigit) },
+                label = { Text(stringResource(R.string.ai_provider_daily_cap)) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(inputPrice, { inputPrice = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                label = { Text(stringResource(R.string.ai_price_input)) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(outputPrice, { outputPrice = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                label = { Text(stringResource(R.string.ai_price_output)) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(priceCurrency, { priceCurrency = it.filter(Char::isLetter).take(8).uppercase() },
+                label = { Text(stringResource(R.string.ai_price_currency)) }, modifier = Modifier.fillMaxWidth())
+            val todayCount = remember(provider, status) { AiUsageGuard(context).todayCounts(listOf(provider.name))[provider.name] ?: 0 }
+            Text(stringResource(R.string.ai_usage_today, todayCount, provider.name.lowercase()))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     val safeLimits = AiUsageLimits(maxInput.toIntOrNull() ?: 4000, maxOutput.toIntOrNull() ?: 512,
                         timeout.toIntOrNull() ?: 45, dailyCap.toIntOrNull() ?: 50).normalized()
                     maxInput = safeLimits.maxInputChars.toString(); maxOutput = safeLimits.maxOutputTokens.toString()
                     timeout = safeLimits.timeoutSeconds.toString(); dailyCap = safeLimits.dailyCap.toString()
-                    prefs.edit { putString("ai_provider", provider.name); putString("ai_model_${provider.name}", model); putString("ai_url_${provider.name}", baseUrl) }
+                    prefs.edit {
+                        putString("ai_provider", provider.name); putString("ai_model_${provider.name}", model); putString("ai_url_${provider.name}", baseUrl)
+                        putInt("ai_daily_cap_${provider.name}", providerDailyCap.toIntOrNull()?.coerceIn(0, 1000) ?: safeLimits.dailyCap)
+                        putString("ai_price_input_${provider.name}", inputPrice.toDoubleOrNull()?.takeIf { it >= 0.0 }?.toString().orEmpty())
+                        putString("ai_price_output_${provider.name}", outputPrice.toDoubleOrNull()?.takeIf { it >= 0.0 }?.toString().orEmpty())
+                        putString("ai_price_currency_${provider.name}", priceCurrency.ifBlank { "USD" })
+                    }
                     fun normalized(value: String) = value.split(',').map(String::trim).filter(String::isNotBlank).joinToString(",")
                     prefs.edit { putString("ai_denied_packages", normalized(deniedPackages)); putString("ai_allowed_packages", normalized(allowedPackages));
                         putString("ai_app_list_mode", appListMode.name); putBoolean("ai_confirm_transmission", confirmTransmission) }
@@ -188,6 +209,10 @@ fun AiAdvancedSettingsScreen(section: AiSettingsSection, onClickBack: () -> Unit
                 ListItem(headlineContent = { Text(command.name) }, supportingContent = { Text("${command.trigger} · ${command.prompt}", maxLines = 2) },
                     leadingContent = { Switch(command.enabled, { value -> commands = commands.toMutableList().also { it[index] = command.copy(enabled = value) }; commandStore.save(commands) }) },
                     trailingContent = { Row {
+                        Checkbox(command.trigger in pinnedTriggers, { checked ->
+                            pinnedTriggers = if (checked) pinnedTriggers + command.trigger else pinnedTriggers - command.trigger
+                            prefs.edit { putString("ai_pinned_commands", pinnedTriggers.joinToString(",")) }
+                        }, modifier = Modifier.padding(top = 4.dp))
                         TextButton(onClick = { editingIndex = index; showCommandDialog = true }) { Text(stringResource(R.string.ai_edit)) }
                         TextButton(onClick = { commands = commands.toMutableList().also { it.removeAt(index) }; commandStore.save(commands) }) { Text(stringResource(R.string.ai_delete)) }
                     } })

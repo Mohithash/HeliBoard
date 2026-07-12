@@ -2,6 +2,10 @@
 package helium314.keyboard.ai
 
 import java.text.Normalizer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 enum class LocalCapability { LANGUAGE_IDENTIFICATION, TRANSLITERATION, BULLETS, CHECKLIST, ENTITY_EXTRACTION, EXTRACTIVE_SUMMARY }
 
@@ -98,6 +102,18 @@ object AiReplyParser {
     fun chips(response: String, max: Int = 4): List<String> = response.lineSequence()
         .map { it.trim().removePrefix("-").removePrefix("•").replace(Regex("^\\d+[.)]\\s*"), "").trim() }
         .filter(String::isNotBlank).distinct().take(max.coerceIn(1, 8)).toList()
+
+    /** Parses numbered, bulleted, JSON-array and newline reply formats without accepting nested objects. */
+    fun parse(value: String, max: Int = 5): List<String> {
+        val jsonItems = runCatching {
+            val element = Json.parseToJsonElement(value)
+            if (element is JsonArray) element.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } else emptyList()
+        }.getOrDefault(emptyList())
+        val source = if (jsonItems.isNotEmpty()) jsonItems.asSequence() else value.lineSequence()
+        return source.map { line ->
+            line.trim().replace(Regex("^(?:[-*â€¢]|\\d+[.)])\\s*"), "").trim().trim('"')
+        }.filter(String::isNotBlank).distinct().take(max.coerceIn(1, 8)).toList()
+    }
 }
 
 enum class AiFollowUp(val instruction: String) {

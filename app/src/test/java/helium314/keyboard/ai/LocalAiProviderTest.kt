@@ -23,6 +23,10 @@ class LocalAiProviderTest {
         assertEquals(listOf("Sure", "No thanks", "Maybe"), AiReplyParser.chips("1. Sure\n- No thanks\n• Maybe"))
     }
 
+    @Test fun replyParserAcceptsJsonArraysWithoutNestedObjects() {
+        assertEquals(listOf("Sure", "No thanks"), AiReplyParser.parse("""["Sure","No thanks",{"ignored":true}]"""))
+    }
+
     @Test fun endpointPolicyRequiresExplicitPrivateNetworkOptIn() {
         fun ollama(url: String, allow: Boolean) = AiConfig(AiProvider.OLLAMA, "model", url, "", allowLocalHttp = allow)
         assertNotNull(AiEndpointPolicy.validate(ollama("http://127.0.0.1:11434", false)))

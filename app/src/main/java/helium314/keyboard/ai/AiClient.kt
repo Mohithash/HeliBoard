@@ -5,13 +5,16 @@ import kotlinx.serialization.json.*
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AiClient internal constructor(
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     private val activeConnection = AtomicReference<HttpURLConnection?>()
-    fun cancel() { activeConnection.getAndSet(null)?.disconnect() }
+    private val cancelled = AtomicBoolean(false)
+    fun cancel() { cancelled.set(true); activeConnection.getAndSet(null)?.disconnect() }
     fun complete(config: AiConfig, instruction: String, text: String, action: AiActionKind = AiActionKind.IMPROVE): Result<String> = runCatching {
+        cancelled.set(false)
         if (config.provider == AiProvider.LOCAL) return LocalAiEngine().complete(action, text)
         require(!config.provider.requiresApiKey || config.apiKey.isNotBlank()) { "API key is missing" }
         require(config.model.isNotBlank()) { "Model is missing" }
@@ -36,6 +39,79 @@ class AiClient internal constructor(
         } finally {
             activeConnection.compareAndSet(connection, null)
             connection.disconnect()
+        }
+    }
+
+    /** Streams provider deltas on the calling worker thread. [onDelta] is never invoked with
+     * prompt data or provider metadata and must marshal UI work to the main thread. */
+    fun completeStreaming(
+        config: AiConfig,
+        instruction: String,
+        text: String,
+        action: AiActionKind = AiActionKind.IMPROVE,
+        onDelta: (String) -> Unit,
+    ): Result<String> = runCatching {
+        cancelled.set(false)
+        if (config.provider == AiProvider.LOCAL) {
+            val result = LocalAiEngine().complete(action, text).getOrThrow()
+            if (result.isNotEmpty()) onDelta(result)
+            return Result.success(result)
+        }
+        validate(config)
+        AiEndpointPolicy.validate(config)?.let(::error)
+        val (url, body) = streamingRequest(config, instruction, text)
+        val connection = openConnection(URL(url)).apply {
+            requestMethod = "POST"
+            connectTimeout = config.connectTimeoutMs
+            readTimeout = config.readTimeoutMs
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", if (config.provider == AiProvider.OLLAMA) "application/x-ndjson" else "text/event-stream")
+            if (config.provider == AiProvider.GEMINI) setRequestProperty("x-goog-api-key", config.apiKey)
+            else if (config.provider != AiProvider.OLLAMA && config.apiKey.isNotBlank())
+                setRequestProperty("Authorization", "Bearer ${config.apiKey}")
+        }
+        activeConnection.set(connection)
+        val result = StringBuilder()
+        try {
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                connection.errorStream?.close()
+                error("Provider request failed (HTTP $code)")
+            }
+            connection.inputStream.bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    if (cancelled.get()) throw AiRequestCancelledException()
+                    val delta = AiStreamParser.parseLine(config.provider, line)
+                    if (!delta.isNullOrEmpty()) {
+                        result.append(delta)
+                        onDelta(delta)
+                    }
+                }
+            }
+            if (cancelled.get()) throw AiRequestCancelledException()
+            result.toString().trim().ifBlank { error("Provider returned an empty response") }
+        } finally {
+            activeConnection.compareAndSet(connection, null)
+            connection.disconnect()
+        }
+    }
+
+    private fun validate(config: AiConfig) {
+        require(!config.provider.requiresApiKey || config.apiKey.isNotBlank()) { "API key is missing" }
+        require(config.model.isNotBlank()) { "Model is missing" }
+        require(config.maxOutputTokens in 16..4096) { "Invalid output token limit" }
+        require(config.connectTimeoutMs in 5_000..120_000 && config.readTimeoutMs in 5_000..120_000) { "Invalid timeout" }
+    }
+
+    internal fun streamingRequest(config: AiConfig, instruction: String, text: String): Pair<String, String> {
+        val (url, rawBody) = request(config, instruction, text)
+        val body = Json.parseToJsonElement(rawBody).jsonObject.toMutableMap()
+        body["stream"] = JsonPrimitive(true)
+        return when (config.provider) {
+            AiProvider.GEMINI -> url.replace(":generateContent?", ":streamGenerateContent?alt=sse&") to JsonObject(body - "stream").toString()
+            else -> url to JsonObject(body).toString()
         }
     }
 
@@ -120,5 +196,29 @@ class AiClient internal constructor(
             else -> json["data"]?.jsonArray?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
         }.orEmpty()
         return values.filter(String::isNotBlank).distinct().sorted()
+    }
+}
+
+class AiRequestCancelledException : java.io.IOException("Request cancelled")
+
+/** Stateless incremental parsers for OpenAI-compatible SSE, Gemini SSE and Ollama NDJSON. */
+object AiStreamParser {
+    fun parseLine(provider: AiProvider, rawLine: String): String? {
+        val line = rawLine.trim()
+        if (line.isBlank() || line.startsWith(":")) return null
+        val payload = if (line.startsWith("data:")) line.removePrefix("data:").trim() else line
+        if (payload == "[DONE]") return null
+        val json = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return null
+        json["error"]?.let { error("Provider stream failed") }
+        return when (provider) {
+            AiProvider.GEMINI -> json["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+                ?.get("content")?.jsonObject?.get("parts")?.jsonArray
+                ?.joinToString("") { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+            AiProvider.OLLAMA -> json["message"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+                ?: json["response"]?.jsonPrimitive?.contentOrNull
+            AiProvider.LOCAL -> null
+            else -> json["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("delta")?.jsonObject
+                ?.get("content")?.jsonPrimitive?.contentOrNull
+        }?.takeIf(String::isNotEmpty)
     }
 }

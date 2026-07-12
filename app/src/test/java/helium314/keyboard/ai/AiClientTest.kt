@@ -61,6 +61,42 @@ class AiClientTest {
     }
 
     @Test
+    fun streamingRequestsUseProviderCompatibleShapes() {
+        val (openAiUrl, openAiBody) = client.streamingRequest(config(AiProvider.OPENAI), "Instruction", "Source")
+        assertEquals("https://api.example.test/v1/chat/completions", openAiUrl)
+        assertTrue(openAiBody.contains("\"stream\":true"))
+
+        val (geminiUrl, geminiBody) = client.streamingRequest(config(AiProvider.GEMINI), "Instruction", "Source")
+        assertEquals("https://api.example.test/v1/models/test-model:streamGenerateContent?alt=sse&key=test-key", geminiUrl)
+        assertFalse(geminiBody.contains("\"stream\""))
+    }
+
+    @Test
+    fun streamParsersReadProviderDeltas() {
+        assertEquals("Hi", AiStreamParser.parseLine(AiProvider.OPENAI, """data: {"choices":[{"delta":{"content":"Hi"}}]}"""))
+        assertEquals("Hi", AiStreamParser.parseLine(AiProvider.DEEPSEEK, """data: {"choices":[{"delta":{"content":"Hi"}}]}"""))
+        assertEquals("Hola", AiStreamParser.parseLine(AiProvider.GEMINI, """data: {"candidates":[{"content":{"parts":[{"text":"Ho"},{"text":"la"}]}}]}"""))
+        assertEquals("Yo", AiStreamParser.parseLine(AiProvider.OLLAMA, """{"message":{"content":"Yo"}}"""))
+        assertEquals(null, AiStreamParser.parseLine(AiProvider.OPENAI, "data: [DONE]"))
+    }
+
+    @Test
+    fun localStreamingDoesNotOpenNetworkConnection() {
+        val noNetworkClient = AiClient { error("network should not be opened for local provider") }
+        val deltas = mutableListOf<String>()
+
+        val result = noNetworkClient.completeStreaming(
+            AiConfig(AiProvider.LOCAL, "builtin", "local://heliboard", ""),
+            "Instruction",
+            "One. Two",
+            AiActionKind.BULLETS,
+        ) { deltas += it }
+
+        assertTrue(result.isSuccess)
+        assertEquals(result.getOrThrow(), deltas.single())
+    }
+
+    @Test
     fun cancelDisconnectsAnActiveRequest() {
         val connection = BlockingConnection(URL("https://api.example.test/v1/chat/completions"))
         val cancellableClient = AiClient { connection }

@@ -1530,7 +1530,7 @@ New dictionary:
     <string name="ai_privacy_route_summary">Preview exact transmitted text and allow or block apps.</string>
     <string name="ai_advanced_route_title">Advanced</string>
     <string name="ai_advanced_route_summary">Limits, custom servers, tools, and configuration transfer.</string>
-    <string name="ai_feature_honesty">Local currently provides deterministic basic text tools only. It does not include an offline generative model. Streaming and an inline result panel are planned, not shipped.</string>
+    <string name="ai_feature_honesty">Local currently provides deterministic basic text tools only. It does not include an offline generative model. Cloud and LAN providers can stream into the inline keyboard panel.</string>
     <string name="ai_provider_setup_intro">Local is the safest starting point. Cloud providers may charge your account and process text under their own privacy policy.</string>
     <string name="ai_provider_local_recommended">Local (recommended)</string>
     <string name="ai_provider_local_summary">Private and offline · basic tools only</string>
@@ -1615,4 +1615,27 @@ New dictionary:
     <string name="clipboard_import_policy_rename">Keep both and rename</string>
     <string name="clipboard_main_status">Shortcuts %1$s · background capture %2$s</string>
     <!-- new strings should go above the section for gesture data gathering -->
+    <string name="ai_inline_loading">AI request in progress</string>
+    <string name="ai_inline_loading_action">%1$s is loading</string>
+    <string name="ai_inline_streaming_action">%1$s is streaming</string>
+    <string name="ai_inline_preview_action">Preview %1$s result</string>
+    <string name="ai_inline_error">AI error: %1$s</string>
+    <string name="ai_inline_choose_action">Choose an AI action</string>
+    <string name="ai_stop">Stop</string>
+    <string name="ai_shorter">Shorter</string>
+    <string name="ai_longer">Longer</string>
+    <string name="ai_regenerate">Regenerate</string>
+    <string name="ai_request_stopped">Request stopped. Nothing was inserted.</string>
+    <string name="ai_location_local">Local</string>
+    <string name="ai_location_lan">LAN</string>
+    <string name="ai_location_cloud">Cloud</string>
+    <string name="ai_location_badge_description">Processing location: %1$s</string>
+    <string name="ai_estimated_tokens">Estimated input: %1$d tokens; output limit: %2$d tokens. Provider tokenization may differ.</string>
+    <string name="ai_estimated_cost">Estimated maximum cost: %1$.6f %2$s, using your price settings. Provider billing is authoritative.</string>
+    <string name="ai_pin_toolbar">Pin in keyboard AI actions</string>
+    <string name="ai_provider_daily_cap">Daily request cap for this provider (0 is unlimited)</string>
+    <string name="ai_price_input">Input price per million tokens (optional)</string>
+    <string name="ai_price_output">Output price per million tokens (optional)</string>
+    <string name="ai_price_currency">Price currency</string>
+    <string name="ai_usage_today">Today: %1$d %2$s requests. Prompt and result text are never stored in usage statistics.</string>
 </resources>
