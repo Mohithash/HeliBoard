@@ -1,0 +1,54 @@
+{
+  "schema": "https://heliboard.app/schemas/clipboard-v1",
+  "version": 1,
+  "exportedAt": 1783823400000,
+  "categories": [
+    { "id": "replies", "name": "Replies", "color": 4283215696, "order": 0 }
+  ],
+  "items": [
+    {
+      "id": "sample-thanks",
+      "kind": "SNIPPET",
+      "title": "Thanks",
+      "text": "Thank you!",
+      "templates": ["Thank you!", "Thanks for getting in touch.", "Thank you — I will reply shortly."],
+      "shortcut": ";thanks",
+      "shortcutCaseSensitive": false,
+      "shortcutWordBoundary": true,
+      "templateMode": "ASK",
+      "categoryId": "replies",
+      "tags": ["reply", "polite"],
+      "pinned": true,
+      "favorite": true,
+      "createdAt": 1783823400000,
+      "updatedAt": 1783823400000,
+      "useCount": 0,
+      "state": "ACTIVE"
+    },
+    {
+      "id": "sample-meeting",
+      "kind": "SNIPPET",
+      "title": "Meeting follow-up",
+      "text": "Hello,\n\nFollowing up on our meeting from ${date}. ${cursor}\n\nRegards,",
+      "templates": ["Hello,\n\nFollowing up on our meeting from ${date}. ${cursor}\n\nRegards,"],
+      "shortcut": ";followup",
+      "shortcutCaseSensitive": true,
+      "shortcutWordBoundary": true,
+      "templateMode": "FIRST",
+      "categoryId": "replies",
+      "tags": ["work"],
+      "pinned": false,
+      "favorite": false,
+      "createdAt": 1783823400000,
+      "updatedAt": 1783823400000,
+      "useCount": 0,
+      "state": "ACTIVE"
+    }
+  ],
+  "settings": {
+    "maxItems": 1000,
+    "maxBytes": 8388608,
+    "retentionDays": 30,
+    "expansionDelimiters": ["SPACE", "TAB", "ENTER"]
+  }
+}

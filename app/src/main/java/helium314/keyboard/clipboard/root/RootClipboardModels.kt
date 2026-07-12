@@ -22,9 +22,9 @@ data class ClipboardStoreLimits(
     val maxItemChars: Int = 4_000,
 ) {
     fun normalized() = ClipboardStoreLimits(
-        retentionHours.coerceIn(1, 24 * 30),
-        maxItems.coerceIn(1, 500),
-        maxTotalBytes.coerceIn(16 * 1024, 4 * 1024 * 1024),
+        retentionHours.coerceIn(0, 24 * 30),
+        if (maxItems == 0) 0 else maxItems.coerceIn(1, 500),
+        if (maxTotalBytes == 0) 0 else maxTotalBytes.coerceIn(16 * 1024, 4 * 1024 * 1024),
         maxItemChars.coerceIn(32, 20_000),
     )
 }

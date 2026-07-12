@@ -6,6 +6,7 @@ import android.util.SparseArray
 import android.view.KeyEvent
 import android.view.inputmethod.InputMethodSubtype
 import helium314.keyboard.ai.AiImeCoordinator
+import helium314.keyboard.clipboard.manager.TextExpansionCoordinator
 import androidx.core.util.forEach
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
@@ -36,6 +37,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     private val connection = inputLogic.mConnection
     private val aiCoordinator by lazy { AiImeCoordinator(latinIME, connection) }
+    private val textExpansionCoordinator by lazy { TextExpansionCoordinator(latinIME, connection) }
     private val emojiAltPhysicalKeyDetector by lazy { EmojiAltPhysicalKeyDetector(latinIME.resources) }
 
     // We expect to have only one decoder in almost all cases, hence the default capacity of 1.
@@ -152,7 +154,9 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             Event.createSoftwareKeypressEvent(primaryCode, metaState, mkv.getKeyX(x), mkv.getKeyY(y), isKeyRepeat)
         }
         latinIME.onEvent(event)
-        aiCoordinator.afterCharacter(primaryCode)
+        // Text expansion is local and transactional. AI commands are considered only when
+        // no snippet consumed the delimiter, preventing two features from editing one snapshot.
+        if (!textExpansionCoordinator.afterCharacter()) aiCoordinator.afterCharacter(primaryCode)
         metaAfterCodeInput(primaryCode)
     }
 

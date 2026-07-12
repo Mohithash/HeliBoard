@@ -32,7 +32,8 @@ Any future source-level reuse must retain copyright notices, source availability
 | Trigger cleanup | Implemented | Keep, remove trigger, or remove source+trigger after a confirmed successful external launch. Cleanup revalidates the editor snapshot; cancellation, launch failure, or stale state never consumes text. |
 | Inline AI panel | Architecture/test foundation | Reducer and lifecycle states are implemented; IME-attached dialog remains the runtime fallback pending a stable suggestion-strip host. |
 | Hooking or modifying other apps | Not suitable | Conflicts with HeliBoard's keyboard-native architecture and raises security/compatibility risk. |
-| Root background clipboard history | Implemented, device-dependent | Explicit opt-in, persistent foreground notification, AES-GCM/Keystore encrypted local history, bounded retention/size/count, dedupe, categorization, search, copy, clear, and explicit plaintext export. It depends on ROM-specific `cmd clipboard` support and stops cleanly when unsupported or root is revoked. |
+| Root background clipboard history | Implemented, device-dependent | Explicit opt-in, persistent foreground notification, per-record AES-GCM/Keystore encryption in a paginated SQLite repository, dedupe, folders/colors/tags/favorites/trash, comprehensive manager, independent age/count/byte retention (including explicit unlimited), and SAF JSON import/export. It depends on ROM-specific `cmd clipboard` support and stops cleanly when unsupported or root is revoked. |
+| Text-expander snippets | Implemented | Unique shortcuts, case/boundary controls, space/tab/enter/explicit delimiters, multiple templates with Ask/First/Random/Sequential selection, cursor/date/time/date-offset variables, bounded snippet references, and sensitive-editor/stale-snapshot gates. |
 
 ## Security invariants
 

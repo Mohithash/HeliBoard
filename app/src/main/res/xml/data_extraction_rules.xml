@@ -5,11 +5,15 @@
         <exclude domain="device_sharedpref" path="ai_secrets_no_backup.xml" />
         <exclude domain="root" path="no_backup/root_clipboard.enc" />
         <exclude domain="device_root" path="no_backup/root_clipboard.enc" />
+        <exclude domain="root" path="no_backup/clipboard_manager/" />
+        <exclude domain="device_root" path="no_backup/clipboard_manager/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="ai_secrets_no_backup.xml" />
         <exclude domain="device_sharedpref" path="ai_secrets_no_backup.xml" />
         <exclude domain="root" path="no_backup/root_clipboard.enc" />
         <exclude domain="device_root" path="no_backup/root_clipboard.enc" />
+        <exclude domain="root" path="no_backup/clipboard_manager/" />
+        <exclude domain="device_root" path="no_backup/clipboard_manager/" />
     </device-transfer>
 </data-extraction-rules>

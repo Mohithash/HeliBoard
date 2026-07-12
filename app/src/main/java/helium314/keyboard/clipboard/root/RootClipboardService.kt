@@ -13,17 +13,20 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import helium314.keyboard.clipboard.manager.CaptureResult
+import helium314.keyboard.clipboard.manager.ClipboardRepository
+import helium314.keyboard.clipboard.manager.ClipboardRepositoryProvider
+import helium314.keyboard.clipboard.manager.ClipboardManagerActivity
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.prefs
-import helium314.keyboard.settings.SettingsActivity
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class RootClipboardService : Service() {
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val root = RootAccess()
-    private lateinit var store: SecureClipboardStore
+    private lateinit var store: ClipboardRepository
     private var lastSeen: String? = null
     private var currentUser: Int? = null
     private var lastRootCheck = 0L
@@ -31,13 +34,13 @@ class RootClipboardService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        store = SecureClipboardStore(this)
+        store = ClipboardRepositoryProvider.open(this)
         createChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_CLEAR -> { store.clear(); updateStatus(getString(R.string.root_clipboard_status_cleared)); notifyState() }
+            ACTION_CLEAR -> { store.clearHistory(); updateStatus(getString(R.string.root_clipboard_status_cleared)); notifyState() }
             ACTION_TOGGLE_PAUSE -> {
                 prefs().edit { putBoolean(RootClipboardPreferences.PAUSED, !prefs().getBoolean(RootClipboardPreferences.PAUSED, false)) }
                 notifyState()
@@ -113,11 +116,11 @@ class RootClipboardService : Service() {
             updateStatus(getString(R.string.root_clipboard_status_skipped, rejection.name.lowercase().replace('_', ' ')))
             return
         }
-        when (store.add(text, foreground?.second, RootClipboardPreferences.limits(this))) {
-            StoreResult.INSERTED -> updateStatus(getString(R.string.root_clipboard_status_saved))
-            StoreResult.UPDATED_DUPLICATE -> updateStatus(getString(R.string.root_clipboard_status_duplicate))
-            StoreResult.REJECTED_TOO_LARGE -> updateStatus(getString(R.string.root_clipboard_status_too_large))
-            StoreResult.REJECTED_EMPTY -> Unit
+        when (store.capture(text, foreground?.second, RootClipboardPreferences.limits(this))) {
+            CaptureResult.INSERTED -> updateStatus(getString(R.string.root_clipboard_status_saved))
+            CaptureResult.UPDATED_DUPLICATE -> updateStatus(getString(R.string.root_clipboard_status_duplicate))
+            CaptureResult.REJECTED_TOO_LARGE -> updateStatus(getString(R.string.root_clipboard_status_too_large))
+            CaptureResult.REJECTED_EMPTY -> Unit
         }
     }
 
@@ -129,6 +132,7 @@ class RootClipboardService : Service() {
 
     override fun onDestroy() {
         worker.shutdownNow()
+        store.close()
         super.onDestroy()
     }
 
@@ -150,7 +154,7 @@ class RootClipboardService : Service() {
 
     private fun notification(): Notification {
         val paused = prefs().getBoolean(RootClipboardPreferences.PAUSED, false)
-        val open = PendingIntent.getActivity(this, 0, Intent(this, SettingsActivity::class.java), immutableFlags())
+        val open = PendingIntent.getActivity(this, 0, Intent(this, ClipboardManagerActivity::class.java), immutableFlags())
         fun serviceAction(request: Int, action: String) = PendingIntent.getService(
             this, request, Intent(this, RootClipboardService::class.java).setAction(action), immutableFlags(),
         )

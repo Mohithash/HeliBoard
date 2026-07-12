@@ -105,6 +105,13 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
             android:theme="@style/TransparentActivityTheme" android:excludeFromRecents="true" android:noHistory="true"
             android:windowSoftInputMode="adjustResize|stateAlwaysVisible" android:configChanges="orientation|screenSize"/>
 
+        <activity
+            android:name="helium314.keyboard.clipboard.manager.ClipboardManagerActivity"
+            android:exported="false"
+            android:label="@string/clipboard_manager_title"
+            android:theme="@style/platformActivityTheme"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Broadcast receivers -->
         <receiver android:name="SystemBroadcastReceiver"
                 android:exported="true">

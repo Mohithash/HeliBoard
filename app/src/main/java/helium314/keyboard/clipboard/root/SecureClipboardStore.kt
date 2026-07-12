@@ -71,7 +71,7 @@ class SecureClipboardStore(
         val clean = text.replace("\u0000", "").trim()
         val safe = limits.normalized()
         if (clean.isEmpty()) return StoreResult.REJECTED_EMPTY
-        if (clean.length > safe.maxItemChars || clean.toByteArray().size > safe.maxTotalBytes) return StoreResult.REJECTED_TOO_LARGE
+        if (clean.length > safe.maxItemChars || (safe.maxTotalBytes != 0 && clean.toByteArray().size > safe.maxTotalBytes)) return StoreResult.REJECTED_TOO_LARGE
         val current = prune(load(), safe).toMutableList()
         val existing = current.indexOfFirst { it.text == clean }
         if (existing >= 0) current.removeAt(existing)
@@ -111,13 +111,13 @@ class SecureClipboardStore(
     }
 
     private fun prune(entries: List<SecureClipboardEntry>, limits: ClipboardStoreLimits): List<SecureClipboardEntry> {
-        val cutoff = now() - limits.retentionHours * 60L * 60L * 1000L
+        val cutoff = if (limits.retentionHours == 0) Long.MIN_VALUE else now() - limits.retentionHours * 60L * 60L * 1000L
         var bytes = 0
         return entries.asSequence().filter { it.createdAt >= cutoff }.sortedByDescending { it.createdAt }
             .filter { entry ->
                 val size = entry.text.toByteArray().size
-                if (bytes + size > limits.maxTotalBytes) false else { bytes += size; true }
-            }.take(limits.maxItems).toList()
+                if (limits.maxTotalBytes != 0 && bytes + size > limits.maxTotalBytes) false else { bytes += size; true }
+            }.let { if (limits.maxItems == 0) it else it.take(limits.maxItems) }.toList()
     }
 
     private fun fingerprint(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
