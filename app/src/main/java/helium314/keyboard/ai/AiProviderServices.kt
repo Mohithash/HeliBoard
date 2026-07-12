@@ -7,6 +7,14 @@ import kotlin.math.ceil
 
 enum class AiProfile { FAST, CHEAP, PRIVATE, BEST }
 
+object AiLocationClassifier {
+    fun classify(config: AiConfig): AiExecutionLocation {
+        if (config.provider == AiProvider.LOCAL) return AiExecutionLocation.LOCAL
+        val host = runCatching { URI(config.baseUrl).host }.getOrNull()
+        return if (!config.provider.isCloud && AiEndpointPolicy.isLocalHost(host)) AiExecutionLocation.LAN else AiExecutionLocation.CLOUD
+    }
+}
+
 data class AiProviderTarget(val provider: AiProvider, val model: String, val baseUrl: String)
 
 object AiProfilePlanner {
@@ -35,6 +43,34 @@ object AiFallbackPlanner {
     }.distinctBy { it.provider to it.baseUrl }
 }
 
+object AiRuntimeRouting {
+    /** Applies a profile without guessing price, quality or speed. Those orders are supplied by
+     * the user. Local-to-cloud escalation is omitted until separately confirmed for this action. */
+    fun route(
+        profile: AiProfile,
+        configured: List<AiProviderTarget>,
+        preferredOrder: List<AiProvider>,
+        fallbackEnabled: Boolean,
+        cloudEscalationConfirmed: Boolean,
+    ): List<AiProviderTarget> {
+        if (configured.isEmpty()) return emptyList()
+        val ranked = configured.sortedBy { target -> preferredOrder.indexOf(target.provider).let { if (it < 0) Int.MAX_VALUE else it } }
+        val profiled = when (profile) {
+            AiProfile.PRIVATE -> ranked.filter { !it.provider.isCloud }
+            AiProfile.FAST, AiProfile.CHEAP, AiProfile.BEST -> ranked
+        }
+        val first = profiled.firstOrNull() ?: return emptyList()
+        if (!fallbackEnabled) return listOf(first)
+        return profiled.filter { candidate ->
+            cloudEscalationConfirmed || first.provider.isCloud || !candidate.provider.isCloud
+        }.distinctBy { it.provider to it.baseUrl }
+    }
+}
+
+data class AiProviderCap(val dailyRequests: Int = 0) {
+    fun normalized() = copy(dailyRequests = dailyRequests.coerceIn(0, 1000))
+}
+
 data class AiTokenEstimate(val inputTokens: Int, val maxOutputTokens: Int, val estimatedCost: Double?, val currency: String?)
 data class AiPriceMetadata(val inputPerMillion: Double, val outputPerMillion: Double, val currency: String = "USD")
 
@@ -45,6 +81,46 @@ object AiUsageEstimator {
         val cost = price?.let { input / 1_000_000.0 * it.inputPerMillion + maxOutputTokens / 1_000_000.0 * it.outputPerMillion }
         return AiTokenEstimate(input, maxOutputTokens, cost, price?.currency)
     }
+}
+
+enum class AiDiffKind { SAME, INSERT, DELETE }
+data class AiDiffSpan(val text: String, val kind: AiDiffKind)
+
+object AiTextDiff {
+    const val DEFAULT_LARGE_TEXT_LIMIT = 4_000
+
+    /** Word/line LCS diff. Large inputs deliberately fall back to whole-text spans to bound
+     * memory and keep the IME main process responsive. */
+    fun calculate(original: String, result: String, limit: Int = DEFAULT_LARGE_TEXT_LIMIT): List<AiDiffSpan> {
+        if (original == result) return listOf(AiDiffSpan(original, AiDiffKind.SAME))
+        if (original.length + result.length > limit) return listOf(
+            AiDiffSpan(original, AiDiffKind.DELETE), AiDiffSpan(result, AiDiffKind.INSERT),
+        )
+        val byLine = original.contains('\n') || result.contains('\n')
+        val a = tokenize(original, byLine)
+        val b = tokenize(result, byLine)
+        val dp = Array(a.size + 1) { IntArray(b.size + 1) }
+        for (i in a.indices.reversed()) for (j in b.indices.reversed())
+            dp[i][j] = if (a[i] == b[j]) dp[i + 1][j + 1] + 1 else maxOf(dp[i + 1][j], dp[i][j + 1])
+        val output = mutableListOf<AiDiffSpan>()
+        fun add(text: String, kind: AiDiffKind) {
+            if (text.isEmpty()) return
+            val last = output.lastOrNull()
+            if (last?.kind == kind) output[output.lastIndex] = last.copy(text = last.text + text)
+            else output += AiDiffSpan(text, kind)
+        }
+        var i = 0; var j = 0
+        while (i < a.size || j < b.size) when {
+            i < a.size && j < b.size && a[i] == b[j] -> { add(a[i++], AiDiffKind.SAME); j++ }
+            j < b.size && (i == a.size || dp[i][j + 1] >= dp[i + 1][j]) -> add(b[j++], AiDiffKind.INSERT)
+            else -> add(a[i++], AiDiffKind.DELETE)
+        }
+        return output
+    }
+
+    private fun tokenize(value: String, byLine: Boolean): List<String> =
+        if (byLine) Regex(".*(?:\\n|$)").findAll(value).map { it.value }.filter(String::isNotEmpty).toList()
+        else Regex("\\s+|[^\\s]+").findAll(value).map { it.value }.toList()
 }
 
 object AiEndpointPolicy {

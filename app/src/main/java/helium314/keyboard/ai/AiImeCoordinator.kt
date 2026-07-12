@@ -23,6 +23,21 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
     @Volatile private var activeClient: AiClient? = null
     private var activeDialog: AlertDialog? = null
     private var undo: AiUndoRecord? = null
+    private var panel: AiInlinePanelView? = null
+    private var panelState: AiPanelState = AiPanelState.Hidden
+    private var actionContext: ActionContext? = null
+
+    private sealed interface EditTarget {
+        data class Trigger(val match: AiCommandMatch, val snapshot: EditorSnapshot) : EditTarget
+        data class Selection(val original: String, val start: Int, val end: Int) : EditTarget
+    }
+    private data class ActionContext(
+        val command: PromptCommand,
+        val transmitted: String,
+        val target: EditTarget,
+        val config: AiConfig,
+        val result: String = "",
+    )
 
     fun afterCharacter(codePoint: Int) {
         undo = null
@@ -34,10 +49,10 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         if (!allowed()) return
         val selected = connection.getSelectedText(0)?.toString()?.takeIf(String::isNotBlank) ?: return
         val commands = AiCommandStore(ime).load().filter { it.enabled }
-        val dialog = AlertDialog.Builder(ime).setTitle(R.string.ai_selected_action_title)
-            .setItems(commands.map { it.name }.toTypedArray()) { _, index -> invokeSelected(commands[index].command(), selected) }
-            .setNegativeButton(R.string.ai_cancel, null).create()
-        attachedDialog(dialog).show()
+        val pinned = pinnedCommands(commands)
+        val view = panel ?: AiInlinePanelView(ime).also { panel = it }
+        view.showCommands((pinned + commands.map { it.command() }).distinctBy { it.trigger }, panelActions(selected))
+        ime.showAiInlinePanel(view)
     }
 
     fun cancel() {
@@ -47,6 +62,11 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         activeDialog?.dismiss()
         activeDialog = null
         undo = null
+        actionContext = null
+        panelState = AiPanelReducer.reduce(panelState, AiPanelEvent.Cancel)
+        panel?.clearSensitive()
+        panel = null
+        main.post { ime.hideAiInlinePanel() }
     }
 
     fun onNewInputSession() = cancel()
@@ -66,32 +86,39 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
             val current = connection.getTextBeforeCursor(snapshot.beforeCursor.length, 0)?.toString()
             AiEditorTransaction.isCurrent(snapshot, current, connection.expectedSelectionStart, connection.expectedSelectionEnd)
         }) {
-            AiUsageGuard(ime).checkAndRecord(transmitted.length, limits, config.provider.name)?.let { showUsageError(it); return@confirmTransmission }
+            AiUsageGuard(ime).checkAndRecord(transmitted.length, usageLimits(config.provider), config.provider.name)?.let { showUsageError(it); return@confirmTransmission }
             invokeCommand(match, snapshot, config, transmitted)
         }
     }
 
     private fun invokeCommand(match: AiCommandMatch, snapshot: EditorSnapshot, config: AiConfig, transmitted: String) {
         val request = generation.incrementAndGet()
-        val progress = attachedDialog(
-            AlertDialog.Builder(ime).setTitle(R.string.ai_cloud_working_title)
-                .setMessage(ime.getString(R.string.ai_sending_provider, config.provider.name.lowercase()))
-                .setNegativeButton(R.string.ai_cancel) { _, _ -> cancel() }.setCancelable(false).create(),
-        )
-        progress.show()
+        val context = ActionContext(match.command, transmitted, EditTarget.Trigger(match, snapshot), config)
+        actionContext = context
+        render(AiPanelEvent.Start(match.command.name, AiLocationClassifier.classify(config)))
         worker.execute {
             val client = AiClient()
             activeClient = client
-            val result = client.complete(config, AiContextMinimizer.instruction(match.command.instruction), transmitted, match.command.kind)
+            val aggregate = StringBuilder()
+            val result = client.completeStreaming(config, AiContextMinimizer.instruction(match.command.instruction), transmitted, match.command.kind) { delta ->
+                aggregate.append(delta)
+                if (aggregate.length == delta.length || aggregate.length % 24 < delta.length) {
+                    val visible = aggregate.toString()
+                    main.post { if (generation.get() == request) render(AiPanelEvent.Delta(match.command.name, visible, AiLocationClassifier.classify(config))) }
+                }
+            }
             main.post {
-                progress.dismiss()
                 if (activeClient === client) activeClient = null
                 if (generation.get() != request) return@post
                 result.onSuccess { replacement ->
                     val current = connection.getTextBeforeCursor(snapshot.beforeCursor.length, 0)?.toString()
-                    if (!AiEditorTransaction.isCurrent(snapshot, current, connection.expectedSelectionStart, connection.expectedSelectionEnd)) return@onSuccess
-                    showPreview(match, snapshot, replacement) { tryInvoke() }
-                }.onFailure { showError(it.message ?: ime.getString(R.string.ai_status_connection_failed)) }
+                    if (!AiEditorTransaction.isCurrent(snapshot, current, connection.expectedSelectionStart, connection.expectedSelectionEnd)) {
+                        showError(ime.getString(R.string.ai_editor_changed)); return@onSuccess
+                    }
+                    actionContext = context.copy(result = replacement)
+                    render(AiPanelEvent.Success(match.command.name, match.sourceText, replacement,
+                        AiLocationClassifier.classify(config), candidates(match.command, replacement)))
+                }.onFailure { if (it !is AiRequestCancelledException) showError(it.message ?: ime.getString(R.string.ai_status_connection_failed)) }
             }
         }
     }
@@ -150,77 +177,165 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         confirmTransmission(config, transmitted, {
             connection.getSelectedText(0)?.toString() == selected && connection.expectedSelectionStart == start && connection.expectedSelectionEnd == end
         }) {
-            AiUsageGuard(ime).checkAndRecord(transmitted.length, limits, config.provider.name)?.let { showUsageError(it); return@confirmTransmission }
+            AiUsageGuard(ime).checkAndRecord(transmitted.length, usageLimits(config.provider), config.provider.name)?.let { showUsageError(it); return@confirmTransmission }
             invokeSelectedConfirmed(command, selected, transmitted, start, end, config)
         }
     }
 
     private fun invokeSelectedConfirmed(command: PromptCommand, selected: String, transmitted: String, start: Int, end: Int, config: AiConfig) {
         val request = generation.incrementAndGet()
-        val progress = attachedDialog(
-            AlertDialog.Builder(ime).setTitle(R.string.ai_cloud_working_title).setMessage(R.string.ai_processing_selection)
-                .setNegativeButton(R.string.ai_cancel) { _, _ -> cancel() }.setCancelable(false).create(),
-        )
-        progress.show()
+        val context = ActionContext(command, transmitted, EditTarget.Selection(selected, start, end), config)
+        actionContext = context
+        render(AiPanelEvent.Start(command.name, AiLocationClassifier.classify(config)))
         worker.execute {
             val client = AiClient()
             activeClient = client
-            val result = client.complete(config, AiContextMinimizer.instruction(command.instruction), transmitted, command.kind)
+            val aggregate = StringBuilder()
+            val result = client.completeStreaming(config, AiContextMinimizer.instruction(command.instruction), transmitted, command.kind) { delta ->
+                aggregate.append(delta)
+                if (aggregate.length == delta.length || aggregate.length % 24 < delta.length) {
+                    val visible = aggregate.toString()
+                    main.post { if (generation.get() == request) render(AiPanelEvent.Delta(command.name, visible, AiLocationClassifier.classify(config))) }
+                }
+            }
             main.post {
-                progress.dismiss()
                 if (activeClient === client) activeClient = null
                 if (generation.get() != request) return@post
                 result.onSuccess { replacement ->
                     val current = connection.getSelectedText(0)?.toString()
-                    if (current != selected || connection.expectedSelectionStart != start || connection.expectedSelectionEnd != end) return@onSuccess
-                    val preview = AlertDialog.Builder(ime).setTitle(command.name)
-                        .setMessage(ime.getString(R.string.ai_preview_message, selected, replacement))
-                        .setPositiveButton(R.string.ai_accept) { _, _ ->
-                            val now = connection.getSelectedText(0)?.toString()
-                            if (now == selected && connection.expectedSelectionStart == start && connection.expectedSelectionEnd == end) {
-                                connection.commitText(replacement, 1)
-                                undo = AiUndoRecord(selected, replacement, connection.expectedSelectionStart)
-                                showUndo()
-                            }
-                        }.setNeutralButton(R.string.ai_retry) { _, _ -> invokeSelected(command, selected) }
-                        .setNegativeButton(R.string.ai_cancel, null).create()
-                    attachedDialog(preview).show()
-                }.onFailure { showError(it.message ?: ime.getString(R.string.ai_status_connection_failed)) }
+                    if (current != selected || connection.expectedSelectionStart != start || connection.expectedSelectionEnd != end) {
+                        showError(ime.getString(R.string.ai_editor_changed)); return@onSuccess
+                    }
+                    actionContext = context.copy(result = replacement)
+                    render(AiPanelEvent.Success(command.name, selected, replacement, AiLocationClassifier.classify(config), candidates(command, replacement)))
+                }.onFailure { if (it !is AiRequestCancelledException) showError(it.message ?: ime.getString(R.string.ai_status_connection_failed)) }
             }
         }
     }
 
-    private fun showPreview(match: AiCommandMatch, snapshot: EditorSnapshot, replacement: String, retry: () -> Unit) {
-        val dialog = AlertDialog.Builder(ime).setTitle(match.command.name)
-            .setMessage(ime.getString(R.string.ai_preview_message, match.sourceText, replacement))
-            .setPositiveButton(R.string.ai_accept) { _, _ ->
-                val current = connection.getTextBeforeCursor(snapshot.beforeCursor.length, 0)?.toString()
-                if (!AiEditorTransaction.isCurrent(snapshot, current, connection.expectedSelectionStart, connection.expectedSelectionEnd)) return@setPositiveButton
+    private fun acceptResult(candidate: String? = null) {
+        val context = actionContext ?: return
+        val replacement = candidate ?: context.result
+        if (replacement.isBlank()) return
+        when (val target = context.target) {
+            is EditTarget.Trigger -> {
+                val current = connection.getTextBeforeCursor(target.snapshot.beforeCursor.length, 0)?.toString()
+                if (!AiEditorTransaction.isCurrent(target.snapshot, current, connection.expectedSelectionStart, connection.expectedSelectionEnd)) {
+                    showError(ime.getString(R.string.ai_editor_changed)); return
+                }
                 connection.beginBatchEdit()
-                connection.deleteTextBeforeCursor(match.deleteLength)
+                connection.deleteTextBeforeCursor(target.match.deleteLength)
                 connection.commitText(replacement, 1)
                 connection.endBatchEdit()
-                undo = AiUndoRecord(snapshot.beforeCursor.takeLast(match.deleteLength), replacement, connection.expectedSelectionStart)
-                showUndo()
-            }.setNeutralButton(R.string.ai_retry) { _, _ -> retry() }
-            .setNegativeButton(R.string.ai_cancel, null).create()
-        attachedDialog(dialog).show()
+                undo = AiUndoRecord(target.snapshot.beforeCursor.takeLast(target.match.deleteLength), replacement, connection.expectedSelectionStart)
+            }
+            is EditTarget.Selection -> {
+                val current = connection.getSelectedText(0)?.toString()
+                if (current != target.original || connection.expectedSelectionStart != target.start || connection.expectedSelectionEnd != target.end) {
+                    showError(ime.getString(R.string.ai_editor_changed)); return
+                }
+                connection.commitText(replacement, 1)
+                undo = AiUndoRecord(target.original, replacement, connection.expectedSelectionStart)
+            }
+        }
+        actionContext = null
+        render(AiPanelEvent.Accepted)
     }
 
-    private fun showUndo() {
+    private fun applyUndo() {
         val record = undo ?: return
-        val dialog = AlertDialog.Builder(ime).setTitle(R.string.ai_result_applied).setMessage(R.string.ai_undo_message)
-            .setPositiveButton(R.string.ai_undo) { _, _ ->
-                val before = connection.getTextBeforeCursor(record.replacement.length, 0)?.toString()
-                if (AiUndoPolicy.valid(record, before, connection.expectedSelectionStart, connection.expectedSelectionEnd)) {
-                    connection.beginBatchEdit()
-                    connection.deleteTextBeforeCursor(record.replacement.length)
-                    connection.commitText(record.original, 1)
-                    connection.endBatchEdit()
-                }
-                undo = null
-            }.setNegativeButton(R.string.ai_done) { _, _ -> undo = null }.create()
-        attachedDialog(dialog).show()
+        val before = connection.getTextBeforeCursor(record.replacement.length, 0)?.toString()
+        if (AiUndoPolicy.valid(record, before, connection.expectedSelectionStart, connection.expectedSelectionEnd)) {
+            connection.beginBatchEdit()
+            connection.deleteTextBeforeCursor(record.replacement.length)
+            connection.commitText(record.original, 1)
+            connection.endBatchEdit()
+        } else showError(ime.getString(R.string.ai_editor_changed))
+        undo = null
+        closePanel()
+    }
+
+    private fun panelActions(selected: String? = null) = object : AiInlinePanelView.Actions {
+        override fun stop() {
+            generation.incrementAndGet()
+            activeClient?.cancel()
+            activeClient = null
+            render(AiPanelEvent.Fail(ime.getString(R.string.ai_request_stopped)))
+        }
+        override fun accept(value: String?) = acceptResult(value)
+        override fun retry() = retryCurrent()
+        override fun cancel() = this@AiImeCoordinator.cancel()
+        override fun undo() = applyUndo()
+        override fun followUp(kind: AiFollowUp) = runFollowUp(kind)
+        override fun runCommand(command: PromptCommand) {
+            val value = selected ?: connection.getSelectedText(0)?.toString()
+            if (!value.isNullOrBlank()) invokeSelected(command, value)
+        }
+    }
+
+    private fun render(event: AiPanelEvent) {
+        panelState = AiPanelReducer.reduce(panelState, event)
+        val view = panel ?: AiInlinePanelView(ime).also { panel = it }
+        view.bind(panelState, panelActions())
+        ime.showAiInlinePanel(view)
+    }
+
+    private fun closePanel() {
+        panelState = AiPanelState.Hidden
+        actionContext = null
+        panel?.clearSensitive()
+        panel = null
+        ime.hideAiInlinePanel()
+    }
+
+    private fun retryCurrent() {
+        val current = actionContext ?: return
+        runContext(current, current.command, current.transmitted)
+    }
+
+    private fun runFollowUp(kind: AiFollowUp) {
+        val current = actionContext ?: return
+        val (name, instruction, text) = when (kind) {
+            AiFollowUp.SHORTER -> Triple(ime.getString(R.string.ai_shorter), "Make this shorter while preserving meaning. Return only the rewritten text.", current.result)
+            AiFollowUp.LONGER -> Triple(ime.getString(R.string.ai_longer), "Expand this with useful detail while preserving meaning. Return only the rewritten text.", current.result)
+            AiFollowUp.REGENERATE -> Triple(ime.getString(R.string.ai_regenerate), current.command.instruction, current.transmitted)
+        }
+        val command = PromptCommand(name, current.command.trigger, instruction, current.command.kind)
+        confirmTransmission(current.config, text, { targetCurrent(current.target) }) {
+            val limits = usageLimits(current.config.provider)
+            AiUsageGuard(ime).checkAndRecord(text.length, limits, current.config.provider.name)?.let { showUsageError(it); return@confirmTransmission }
+            runContext(current, command, text)
+        }
+    }
+
+    private fun runContext(current: ActionContext, command: PromptCommand, text: String) {
+        when (val target = current.target) {
+            is EditTarget.Trigger -> invokeCommand(target.match.copy(command = command), target.snapshot, current.config, text)
+            is EditTarget.Selection -> invokeSelectedConfirmed(command, target.original, text, target.start, target.end, current.config)
+        }
+    }
+
+    private fun targetCurrent(target: EditTarget): Boolean = when (target) {
+        is EditTarget.Trigger -> AiEditorTransaction.isCurrent(
+            target.snapshot,
+            connection.getTextBeforeCursor(target.snapshot.beforeCursor.length, 0)?.toString(),
+            connection.expectedSelectionStart,
+            connection.expectedSelectionEnd,
+        )
+        is EditTarget.Selection -> connection.getSelectedText(0)?.toString() == target.original &&
+            connection.expectedSelectionStart == target.start && connection.expectedSelectionEnd == target.end
+    }
+
+    private fun candidates(command: PromptCommand, value: String) =
+        if (command.kind == AiActionKind.REPLY_SUGGESTIONS) AiReplyParser.parse(value) else emptyList()
+
+    private fun pinnedCommands(commands: List<StoredPromptCommand>): List<PromptCommand> {
+        val pins = ime.prefs().getString("ai_pinned_commands", "@@,@reply").orEmpty()
+            .split(',').map(String::trim).filter(String::isNotBlank)
+            .mapIndexed { index, trigger -> PinnedAiCommand(trigger, index) }
+        return AiCommandPins.normalize(pins, commands).mapNotNull { pin ->
+            commands.firstOrNull { it.trigger == pin.trigger }?.command()
+        }
     }
 
     private fun invocationContext(values: SettingsValues): AiInvocationContext {
@@ -237,7 +352,7 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
             incognito = values.mIncognitoModeEnabled,
             packageName = packageName,
             deniedPackages = packages("ai_denied_packages"),
-            requiresRemoteConsent = selectedProvider() != AiProvider.LOCAL,
+            requiresRemoteConsent = effectiveProvider() != AiProvider.LOCAL,
             appListMode = mode,
             allowedPackages = packages("ai_allowed_packages"),
             workProfile = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
@@ -254,14 +369,21 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
             }
             onConfirmed()
         }
-        if (config.provider == AiProvider.LOCAL || !ime.prefs().getBoolean("ai_confirm_transmission", true)) {
+        val location = AiLocationClassifier.classify(config)
+        if (location == AiExecutionLocation.LOCAL || !ime.prefs().getBoolean("ai_confirm_transmission", true)) {
             proceed()
             return
         }
-        val preview = AiTransmissionPreview(AiExecutionLocation.CLOUD, config.provider.name, exactText)
+        val preview = AiTransmissionPreview(location, config.provider.name, exactText)
+        val price = userPrice(config.provider)
+        val estimate = AiUsageEstimator.estimate(exactText, config.maxOutputTokens, price)
+        val estimateText = buildString {
+            append(ime.getString(R.string.ai_estimated_tokens, estimate.inputTokens, estimate.maxOutputTokens))
+            estimate.estimatedCost?.let { append("\n"); append(ime.getString(R.string.ai_estimated_cost, it, estimate.currency.orEmpty())) }
+        }
         val dialog = AlertDialog.Builder(ime)
             .setTitle(ime.getString(R.string.ai_cloud_confirmation_title, preview.provider.lowercase()))
-            .setMessage(ime.getString(R.string.ai_cloud_confirmation_message, preview.exactText))
+            .setMessage(ime.getString(R.string.ai_cloud_confirmation_message, preview.exactText) + "\n\n" + estimateText)
             .setPositiveButton(R.string.ai_send) { _, _ -> proceed() }
             .setNegativeButton(R.string.ai_cancel, null).create()
         attachedDialog(dialog).show()
@@ -269,8 +391,8 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
 
     private fun config(): AiConfig? {
         val prefs = ime.prefs()
-        val provider = selectedProvider()
-        val limits = usageLimits()
+        val provider = effectiveProvider()
+        val limits = usageLimits(provider)
         return AiConfig(
             provider,
             prefs.getString("ai_model_${provider.name}", provider.defaultModel)!!,
@@ -283,17 +405,33 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         ).takeIf { !provider.requiresApiKey || it.apiKey.isNotBlank() }
     }
 
+    private fun userPrice(provider: AiProvider): AiPriceMetadata? {
+        val prefs = ime.prefs()
+        val input = prefs.getString("ai_price_input_${provider.name}", null)?.toDoubleOrNull() ?: return null
+        val output = prefs.getString("ai_price_output_${provider.name}", null)?.toDoubleOrNull() ?: return null
+        if (input < 0.0 || output < 0.0) return null
+        return AiPriceMetadata(input, output, prefs.getString("ai_price_currency_${provider.name}", "USD").orEmpty().take(8))
+    }
+
     private fun selectedProvider(): AiProvider = runCatching {
         AiProvider.valueOf(ime.prefs().getString("ai_provider", AiProvider.OPENAI.name)!!)
     }.getOrDefault(AiProvider.OPENAI)
 
-    private fun usageLimits(): AiUsageLimits {
+    private fun effectiveProvider(): AiProvider {
+        val selected = selectedProvider()
+        val profile = runCatching { AiProfile.valueOf(ime.prefs().getString("ai_profile", AiProfile.PRIVATE.name)!!) }
+            .getOrDefault(AiProfile.PRIVATE)
+        return if (profile == AiProfile.PRIVATE && selected.isCloud) AiProvider.LOCAL else selected
+    }
+
+    private fun usageLimits(provider: AiProvider? = null): AiUsageLimits {
         val prefs = ime.prefs()
         return AiUsageLimits(
             prefs.getInt("ai_max_input_chars", 4000),
             prefs.getInt("ai_max_output_tokens", 512),
             prefs.getInt("ai_request_timeout_seconds", 45),
-            prefs.getInt("ai_daily_cap", 50),
+            provider?.let { prefs.getInt("ai_daily_cap_${it.name}", prefs.getInt("ai_daily_cap", 50)) }
+                ?: prefs.getInt("ai_daily_cap", 50),
         ).normalized()
     }
 
@@ -336,9 +474,6 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
     )
 
     private fun showError(message: String) {
-        attachedDialog(
-            AlertDialog.Builder(ime).setTitle(R.string.ai_unavailable).setMessage(message)
-                .setPositiveButton(R.string.ai_ok, null).create(),
-        ).show()
+        render(AiPanelEvent.Fail(message))
     }
 }
