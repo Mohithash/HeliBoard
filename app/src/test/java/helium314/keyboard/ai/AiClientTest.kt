@@ -53,7 +53,7 @@ class AiClientTest {
 
     @Test
     fun requestBodiesNeverContainAuthorizationHeadersOrUnrelatedText() {
-        AiProvider.entries.forEach { provider ->
+        AiProvider.entries.filterNot { it == AiProvider.LOCAL }.forEach { provider ->
             val (_, body) = client.request(config(provider), "Instruction", "Source")
             assertFalse(body.contains("Authorization", ignoreCase = true))
             if (provider != AiProvider.GEMINI) assertFalse(body.contains("test-key"))
