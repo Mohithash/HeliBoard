@@ -80,8 +80,8 @@ class ClipboardTransfer(private val repository: ClipboardRepository) {
             if (repository.get(item.id) != null || item.shortcut?.let { repository.findByShortcut(it, false) } != null) conflicts++
         }
         val warnings = buildList {
-            if (document.items.any { it.kind == ClipboardItemKind.CLIP }) add("This file contains clipboard history")
-            if (document.settings?.maxItems == 0 || document.settings?.maxBytes == 0L) add("This file enables unlimited storage")
+            if (document.items.any { it.kind == ClipboardItemKind.CLIP }) add(WARNING_HISTORY)
+            if (document.settings?.maxItems == 0 || document.settings?.maxBytes == 0L) add(WARNING_UNLIMITED)
         }
         return ImportPreview(document.categories.size, document.items.size, conflicts, warnings)
     }
@@ -124,5 +124,7 @@ class ClipboardTransfer(private val repository: ClipboardRepository) {
         const val MAX_ITEM_CHARS = 1_000_000
         const val MAX_TEMPLATES = 100
         const val MAX_TAGS = 100
+        const val WARNING_HISTORY = "history"
+        const val WARNING_UNLIMITED = "unlimited"
     }
 }

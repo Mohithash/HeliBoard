@@ -70,8 +70,20 @@
     <!-- Description for Hebrew 2 subtype. -->
     <string name="subtype_hebrew_1452_2" translatable="false">%s (1452-2)</string>
 
-    <string name="english_ime_name" translatable="false">HeliBoard</string>
-    <!-- App slogan-->
-    <string name="app_slogan" translatable="false">100% FOSS keyboard, based on AOSP.</string>
+    <!-- Product identity. These are intentionally not translated so the fork name is consistent. -->
+    <string name="english_ime_name" translatable="false">HeliBoard+</string>
+    <string name="heliboard_plus_settings_name" translatable="false">HeliBoard+ Settings</string>
+    <string name="heliboard_plus_spell_checker_name" translatable="false">HeliBoard+ Spell Checker</string>
+    <string name="heliboard_plus_spell_checker_settings_name" translatable="false">HeliBoard+ Spell Checker Settings</string>
+    <string name="heliboard_plus_about_name" translatable="false">About HeliBoard+</string>
+    <!-- App slogan and fork attribution shown on the About screen. -->
+    <string name="app_slogan" translatable="false">Privacy-first keyboard with optional AI and text tools. A fork of HeliBoard.</string>
+    <string name="heliboard_plus_license_summary" translatable="false">GNU GPLv3. HeliBoard+ is based on the upstream HeliBoard project; original and modified source remain available.</string>
+    <string name="heliboard_plus_source_name" translatable="false">HeliBoard+ source code</string>
+    <string name="heliboard_plus_source_summary" translatable="false">View this fork, report issues, and inspect every modification on GitHub.</string>
+    <string name="heliboard_upstream_wiki_name" translatable="false">Upstream HeliBoard wiki</string>
+    <string name="heliboard_upstream_wiki_summary" translatable="false">Guides for the keyboard features inherited from HeliBoard.</string>
+    <string name="heliboard_upstream_community_name" translatable="false">Upstream HeliBoard community</string>
+    <string name="heliboard_upstream_community_summary" translatable="false">Themes, layouts, discussions, and other upstream resources.</string>
 
 </resources>

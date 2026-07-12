@@ -70,7 +70,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: HeliBoard-debug-${{ github.sha }}
+          name: HeliBoardPlus-debug-${{ github.sha }}
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/debug/SHA256SUMS.txt

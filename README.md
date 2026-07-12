@@ -1,10 +1,25 @@
-# HeliBoard
-HeliBoard is a privacy-conscious and customizable open-source keyboard, based on AOSP / OpenBoard.
-Does not use internet permission, and thus is 100% offline.
+# HeliBoard+
 
-[<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="80">](https://f-droid.org/packages/helium314.keyboard/)
-[<img src="https://user-images.githubusercontent.com/663460/26973090-f8fdc986-4d14-11e7-995a-e7c5e79ed925.png" alt="Get APK from GitHub" height="80">](https://github.com/HeliBorg/HeliBoard/releases/latest)
-[<img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid" height="80">](https://apt.izzysoft.de/fdroid/index/apk/helium314.keyboard)
+HeliBoard+ is an experimental, privacy-first fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard). It keeps HeliBoard's customizable AOSP/OpenBoard keyboard and adds opt-in AI commands, local text tools, and an expanded clipboard/snippet system.
+
+Unlike upstream HeliBoard, this fork requests internet permission so explicitly enabled cloud providers can work. Cloud AI is off by default, uses your own provider key, and is blocked in sensitive contexts. Local keyboard features continue to work without an account or network connection.
+
+> **Alpha software:** install from this fork's releases only if you are comfortable testing. The package identity remains compatible with upstream HeliBoard, while debug builds use the existing `.debug` suffix and can be installed side by side.
+
+[<img src="https://user-images.githubusercontent.com/663460/26973090-f8fdc986-4d14-11e7-995a-e7c5e79ed925.png" alt="Get HeliBoard+ APK from GitHub" height="80">](https://github.com/Mohithash/HeliBoard/releases/latest)
+
+The F-Droid and IzzyOnDroid listings for package `helium314.keyboard` are for **upstream HeliBoard**, not HeliBoard+.
+
+## HeliBoard+ feature status
+
+| Area | Available now | Important limitation |
+| --- | --- | --- |
+| Cloud AI | OpenAI, DeepSeek, Gemini, custom OpenAI-compatible endpoints, and Ollama/LAN configuration; prompt shortcuts; preview, retry, cancel, guarded accept/undo | Bring your own key; provider requests cost money; device testing is still in progress |
+| Offline text tools | Transliteration, list/checklist conversion, entity extraction, and extractive summaries | No bundled generative model; offline grammar correction, rewriting, and translation are not shipped |
+| Clipboard and snippets | Encrypted local repository, manager, categories, colors, shortcuts, templates, JSON transfer, and optional root capture | Root capture is ROM-dependent; exported JSON is plaintext |
+| Keyboard-native AI panel | Dialog-based working flow | Inline streaming panel, reply chips, diffs, and pinned follow-up buttons are roadmap items, not shipped UI |
+
+See the [AI feature matrix](docs/AI_KGPT_FEATURE_MATRIX.md), [clipboard guide](docs/CLIPBOARD_AND_SNIPPETS.md), [local model policy](docs/LOCAL_AI_MODELS.md), and [feature-gap roadmap](docs/FEATURE_GAPS.md) before testing.
 
 ## Table of Contents
 
@@ -19,7 +34,7 @@ Does not use internet permission, and thus is 100% offline.
 - [Credits](#credits)
   * [Funding](#funding)
 
-# Features
+# Inherited HeliBoard features
 <ul>
   <li>Add dictionaries for suggestions and spell check</li>
   <ul>

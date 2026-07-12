@@ -10,6 +10,8 @@ import helium314.keyboard.clipboard.root.AndroidClipboardBlobCipher
 import helium314.keyboard.clipboard.root.BlobCipher
 import helium314.keyboard.clipboard.root.ClipboardStoreLimits
 import helium314.keyboard.clipboard.root.SecureClipboardStore
+import helium314.keyboard.latin.ClipboardHistoryEntry
+import helium314.keyboard.latin.database.ClipboardDao
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -18,7 +20,25 @@ import java.security.MessageDigest
 import java.util.UUID
 
 @Serializable
-private data class EncryptedItemContent(val text: String, val templates: List<String>)
+private data class EncryptedItemContent(
+    val text: String,
+    val templates: List<String>,
+    val legacyAttachment: EncryptedLegacyAttachment? = null,
+)
+
+@Serializable
+private data class EncryptedLegacyAttachment(val fileName: String, val mimeTypes: List<String>)
+
+data class LegacyClipboardRecord(
+    val id: Long,
+    val timestamp: Long,
+    val pinned: Boolean,
+    val text: String?,
+    val fileName: String?,
+    val mimeTypes: List<String>?,
+)
+
+data class LegacyClipboardSyncResult(val inserted: Int, val updated: Int, val removed: Int)
 
 class SqliteClipboardRepository(
     private val databaseFile: File,
@@ -35,6 +55,7 @@ class SqliteClipboardRepository(
         db.setForeignKeyConstraintsEnabled(true)
         db.execSQL(CREATE_CATEGORIES)
         db.execSQL(CREATE_ITEMS)
+        db.execSQL(CREATE_LEGACY_MAP)
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_clip_items_page ON clip_items(state, kind, updated_at DESC)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_clip_items_shortcut ON clip_items(shortcut COLLATE NOCASE) WHERE shortcut IS NOT NULL AND kind='SNIPPET'")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_clip_items_category ON clip_items(category_id)")
@@ -223,7 +244,97 @@ class SqliteClipboardRepository(
         }
     }
 
+    /**
+     * Atomically mirrors the complete clipboard used by the keyboard UI into this repository.
+     * Stable mapping rows and content-digest adoption make this safe to run whenever a consumer
+     * opens the manager; repeated runs do not create duplicate clips.
+     */
+    @Synchronized
+    fun syncLegacySnapshot(records: List<LegacyClipboardRecord>): LegacyClipboardSyncResult = transaction {
+        val seen = records.mapTo(mutableSetOf()) { it.id }
+        var inserted = 0
+        var updated = 0
+        records.sortedBy { it.timestamp }.forEach { record ->
+            if (upsertLegacyRecord(record)) inserted++ else updated++
+        }
+
+        val staleMappings = db.query("legacy_clip_map", arrayOf("legacy_id", "item_id"), null, null, null, null, null)
+            .use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        if (cursor.getLong(0) !in seen) add(cursor.getLong(0) to cursor.getString(1))
+                    }
+                }
+            }
+        staleMappings.forEach { (legacyId, itemId) ->
+            db.delete("legacy_clip_map", "legacy_id=?", arrayOf(legacyId.toString()))
+            // A digest match may have adopted a manager/root-captured item. Only bridge-owned
+            // rows are deleted when the legacy keyboard history no longer contains the entry.
+            if (itemId.startsWith(LEGACY_ID_PREFIX)) db.delete("clip_items", "id=?", arrayOf(itemId))
+        }
+        LegacyClipboardSyncResult(inserted, updated, staleMappings.size)
+    }
+
+    /** Mirrors one write without interpreting other legacy mappings as deleted. */
+    @Synchronized
+    fun mirrorLegacyRecord(record: LegacyClipboardRecord) = transaction { upsertLegacyRecord(record) }
+
+    @Synchronized
+    fun removeLegacyRecords(ids: Set<Long>) = transaction {
+        ids.forEach { legacyId ->
+            val itemId = mappedItemId(legacyId) ?: return@forEach
+            db.delete("legacy_clip_map", "legacy_id=?", arrayOf(legacyId.toString()))
+            if (itemId.startsWith(LEGACY_ID_PREFIX)) db.delete("clip_items", "id=?", arrayOf(itemId))
+        }
+    }
+
     override fun close() { db.close() }
+
+    private fun upsertLegacyRecord(record: LegacyClipboardRecord): Boolean {
+        val mappedId = mappedItemId(record.id)
+        val digestMatch = record.text?.takeIf { it.isNotBlank() }?.let { text ->
+            db.query(
+                "clip_items", arrayOf("id"), "content_digest=? AND kind=?",
+                arrayOf(digest(text), ClipboardItemKind.CLIP.name), null, null, null, "1",
+            ).use { if (it.moveToFirst()) it.getString(0) else null }
+        }
+        val itemId = mappedId ?: digestMatch ?: legacyItemId(record.id)
+        val old = get(itemId)
+        val attachment = record.fileName?.let {
+            LegacyClipboardAttachment(it, record.mimeTypes.orEmpty().ifEmpty { listOf("*/*") })
+        }
+        val displayText = record.text.orEmpty()
+        val item = (old ?: ClipboardItem(
+            id = itemId,
+            kind = ClipboardItemKind.CLIP,
+            text = displayText,
+            createdAt = record.timestamp,
+        )).copy(
+            // Attachment names and clipboard labels stay inside the encrypted content blob.
+            // The manager derives a display label only after decryption.
+            title = if (attachment == null) old?.title.orEmpty() else "",
+            text = displayText,
+            templates = listOf(displayText),
+            pinned = record.pinned,
+            createdAt = minOf(old?.createdAt ?: record.timestamp, record.timestamp),
+            updatedAt = record.timestamp,
+            state = ClipboardItemState.ACTIVE,
+            legacyAttachment = attachment,
+        )
+        writeItem(item)
+        putLegacyMapping(record.id, itemId)
+        return old == null
+    }
+
+    private fun mappedItemId(legacyId: Long): String? = db.query(
+        "legacy_clip_map", arrayOf("item_id"), "legacy_id=?", arrayOf(legacyId.toString()),
+        null, null, null, "1",
+    ).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun putLegacyMapping(legacyId: Long, itemId: String) {
+        val cv = ContentValues().apply { put("legacy_id", legacyId); put("item_id", itemId) }
+        db.insertWithOnConflict("legacy_clip_map", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
 
     private fun selectMetadata(query: ClipboardQuery, limit: Int, offset: Int): List<ClipboardItem> {
         val (where, args) = where(query)
@@ -291,11 +402,16 @@ class SqliteClipboardRepository(
             updatedAt = c.getLong(idx("updated_at")), lastUsedAt = if (c.isNull(idx("last_used_at"))) null else c.getLong(idx("last_used_at")),
             useCount = c.getLong(idx("use_count")), sourcePackage = c.getString(idx("source_package")),
             state = ClipboardItemState.valueOf(c.getString(idx("state"))),
+            legacyAttachment = content.legacyAttachment?.let { LegacyClipboardAttachment(it.fileName, it.mimeTypes) },
         )
     }
 
     private fun writeItem(item: ClipboardItem) {
-        val content = EncryptedItemContent(item.text, item.templates.ifEmpty { listOf(item.text) })
+        val content = EncryptedItemContent(
+            item.text,
+            item.templates.ifEmpty { listOf(item.text) },
+            item.legacyAttachment?.let { EncryptedLegacyAttachment(it.fileName, it.mimeTypes) },
+        )
         val cv = ContentValues().apply {
             put("id", item.id); put("kind", item.kind.name); put("title", item.title.take(200))
             put("content", cipher.encrypt(json.encodeToString(content).toByteArray()))
@@ -348,9 +464,11 @@ class SqliteClipboardRepository(
     private fun placeholders(count: Int) = List(count) { "?" }.joinToString(",")
     private fun Boolean.asInt() = if (this) 1 else 0
     private fun shortId() = UUID.randomUUID().toString().take(6)
+    private fun legacyItemId(id: Long) = "$LEGACY_ID_PREFIX$id"
 
     companion object {
         private const val DAY_MS = 86_400_000L
+        private const val LEGACY_ID_PREFIX = "legacy:"
         private const val CREATE_CATEGORIES = """
             CREATE TABLE IF NOT EXISTS clip_categories(
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0
@@ -367,17 +485,46 @@ class SqliteClipboardRepository(
                 source_package TEXT, state TEXT NOT NULL DEFAULT 'ACTIVE'
             )
         """
+        private const val CREATE_LEGACY_MAP = """
+            CREATE TABLE IF NOT EXISTS legacy_clip_map(
+                legacy_id INTEGER PRIMARY KEY, item_id TEXT NOT NULL UNIQUE
+                    REFERENCES clip_items(id) ON DELETE CASCADE
+            )
+        """
     }
 }
 
 object ClipboardRepositoryProvider {
     fun open(context: Context): SqliteClipboardRepository {
-        val repository = SqliteClipboardRepository(
-            File(context.noBackupFilesDir, "clipboard_manager/clipboard.db"), AndroidClipboardBlobCipher(),
-        )
+        val repository = openRaw(context)
         migrateLegacy(context, repository)
+        ClipboardDao.getInstance(context)?.getAll()?.let { repository.syncLegacySnapshot(it.map(::legacyRecord)) }
         return repository
     }
+
+    /** One-way compatibility write used by the established keyboard clipboard. */
+    fun mirrorLegacyWrite(context: Context, entry: ClipboardHistoryEntry) {
+        runCatching { openRaw(context).use { it.mirrorLegacyRecord(legacyRecord(entry)) } }
+    }
+
+    /** Removes only entries previously mapped from the established keyboard clipboard. */
+    fun mirrorLegacyDelete(context: Context, entries: Collection<ClipboardHistoryEntry>) {
+        if (entries.isEmpty()) return
+        runCatching { openRaw(context).use { it.removeLegacyRecords(entries.mapTo(mutableSetOf()) { entry -> entry.id }) } }
+    }
+
+    private fun openRaw(context: Context) = SqliteClipboardRepository(
+        File(context.noBackupFilesDir, "clipboard_manager/clipboard.db"), AndroidClipboardBlobCipher(),
+    )
+
+    private fun legacyRecord(entry: ClipboardHistoryEntry) = LegacyClipboardRecord(
+        id = entry.id,
+        timestamp = entry.timeStamp,
+        pinned = entry.isPinned,
+        text = entry.text,
+        fileName = entry.filename,
+        mimeTypes = entry.mimeTypes,
+    )
 
     private fun migrateLegacy(context: Context, repository: ClipboardRepository) {
         val marker = File(context.noBackupFilesDir, "clipboard_manager/legacy_v1_migrated")

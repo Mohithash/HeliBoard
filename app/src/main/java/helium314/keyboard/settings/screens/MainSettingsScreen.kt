@@ -2,6 +2,7 @@
 package helium314.keyboard.settings.screens
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -11,10 +12,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import helium314.keyboard.ai.AiProvider
+import helium314.keyboard.clipboard.manager.TextExpansionCoordinator
+import helium314.keyboard.clipboard.root.RootClipboardPreferences
 import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.JniUtils
@@ -28,11 +37,14 @@ import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.latin.utils.previewDark
 import helium314.keyboard.settings.screens.gesturedata.END_DATE_EPOCH_MILLIS
 import helium314.keyboard.settings.screens.gesturedata.TWO_WEEKS_IN_MILLIS
+import helium314.keyboard.latin.utils.prefs
 
 @Composable
 fun MainSettingsScreen(
     onClickAbout: () -> Unit,
     onClickAi: () -> Unit,
+    onClickClipboard: () -> Unit,
+    onClickFeatureSetup: () -> Unit,
     onClickTextCorrection: () -> Unit,
     onClickPreferences: () -> Unit,
     onClickToolbar: () -> Unit,
@@ -47,16 +59,59 @@ fun MainSettingsScreen(
 ) {
     SearchSettingsScreen(
         onClickBack = onClickBack,
-        title = stringResource(R.string.ime_settings),
+        title = stringResource(R.string.heliboard_plus_settings_name),
         settings = emptyList(),
     ) {
+        val context = LocalContext.current
+        val prefs = context.prefs()
+        val showSetup = FeatureSetupState.shouldShow(
+            prefs.getBoolean(FeatureSetupState.PREF_COMPLETE, false),
+            prefs.getBoolean(FeatureSetupState.PREF_DISMISSED, false),
+        )
+        val provider = runCatching { AiProvider.valueOf(prefs.getString("ai_provider", AiProvider.LOCAL.name)!!) }
+            .getOrDefault(AiProvider.LOCAL)
+        val aiEnabled = prefs.getBoolean("ai_remote_enabled", false)
+        val expansionEnabled = prefs.getBoolean(TextExpansionCoordinator.PREF_ENABLED, true)
+        val captureEnabled = prefs.getBoolean(RootClipboardPreferences.ENABLED, false)
         val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) { innerPadding ->
             Column(
                 Modifier.verticalScroll(rememberScrollState()).then(Modifier.padding(innerPadding))
             ) {
-                Preference(name = "AI & prompt shortcuts", description = "BYOK: OpenAI, DeepSeek, or Gemini", onClick = onClickAi,
+                if (showSetup) ElevatedCard(Modifier.padding(12.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(stringResource(R.string.feature_setup_card_title))
+                        Text(stringResource(R.string.feature_setup_card_summary), Modifier.padding(top = 4.dp))
+                        Row {
+                            TextButton(onClick = onClickFeatureSetup) { Text(stringResource(R.string.feature_setup_start)) }
+                            TextButton(onClick = { prefs.edit { putBoolean(FeatureSetupState.PREF_DISMISSED, true) } }) {
+                                Text(stringResource(R.string.feature_setup_skip))
+                            }
+                        }
+                    }
+                }
+                Preference(
+                    name = stringResource(R.string.ai_assistant_title),
+                    description = if (!aiEnabled) stringResource(R.string.ai_status_off)
+                        else stringResource(R.string.ai_main_status, provider.name.lowercase().replaceFirstChar(Char::uppercase)),
+                    onClick = onClickAi,
                     icon = R.drawable.ic_settings_correction) { NextScreenIcon() }
+                Preference(
+                    name = stringResource(R.string.clipboard_hub_title),
+                    description = stringResource(
+                        R.string.clipboard_main_status,
+                        if (expansionEnabled) stringResource(R.string.status_on) else stringResource(R.string.status_off),
+                        if (captureEnabled) stringResource(R.string.status_on) else stringResource(R.string.status_off),
+                    ),
+                    onClick = onClickClipboard,
+                    icon = R.drawable.sym_keyboard_clipboard_rounded,
+                ) { NextScreenIcon() }
+                if (!showSetup) Preference(
+                    name = stringResource(R.string.feature_setup_title),
+                    description = stringResource(R.string.feature_setup_persistent_summary),
+                    onClick = onClickFeatureSetup,
+                    icon = R.drawable.ic_settings_about,
+                ) { NextScreenIcon() }
                 Preference(
                     name = stringResource(R.string.language_and_layouts_title),
                     description = enabledSubtypes.joinToString(", ") { it.displayName() },
@@ -112,7 +167,7 @@ fun MainSettingsScreen(
                     icon = R.drawable.ic_settings_advanced
                 ) { NextScreenIcon() }
                 Preference(
-                    name = stringResource(R.string.settings_screen_about),
+                    name = stringResource(R.string.heliboard_plus_about_name),
                     onClick = onClickAbout,
                     icon = R.drawable.ic_settings_about
                 ) { NextScreenIcon() }
@@ -127,7 +182,7 @@ private fun PreviewScreen() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
 }

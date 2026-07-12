@@ -62,7 +62,7 @@ jobs:
           mkdir -p artifacts
           unsigned_apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$unsigned_apk"
-          cp "$unsigned_apk" artifacts/HeliBoard-release-unsigned.apk
+          cp "$unsigned_apk" artifacts/HeliBoardPlus-release-unsigned.apk
 
       - name: Sign release APK when all signing secrets are configured
         if: github.event_name != 'pull_request'
@@ -89,9 +89,9 @@ jobs:
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
             --key-pass "pass:$ANDROID_KEY_PASSWORD" \
-            --out artifacts/HeliBoard-release-signed.apk \
-            artifacts/HeliBoard-release-unsigned.apk
-          apksigner verify --verbose artifacts/HeliBoard-release-signed.apk
+            --out artifacts/HeliBoardPlus-release-signed.apk \
+            artifacts/HeliBoardPlus-release-unsigned.apk
+          apksigner verify --verbose artifacts/HeliBoardPlus-release-signed.apk
 
       - name: Record release checksums
         shell: bash
@@ -100,7 +100,7 @@ jobs:
       - name: Upload release APKs
         uses: actions/upload-artifact@v4
         with:
-          name: HeliBoard-release-${{ github.sha }}
+          name: HeliBoardPlus-release-${{ github.sha }}
           path: artifacts/
           if-no-files-found: error
           retention-days: 30

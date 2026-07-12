@@ -17,7 +17,19 @@ import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSubtype
 import helium314.keyboard.latin.settings.getTransitionAnimationScale
 import helium314.keyboard.settings.screens.AboutScreen
-import helium314.keyboard.settings.screens.AiSettingsScreen
+import helium314.keyboard.settings.screens.AiAdvancedSettingsScreen
+import helium314.keyboard.settings.screens.AiSettingsSection
+import helium314.keyboard.settings.screens.AiOverviewScreen
+import helium314.keyboard.settings.screens.AiProviderSetupScreen
+import helium314.keyboard.settings.screens.ClipboardOverviewScreen
+import helium314.keyboard.settings.screens.ClipboardCaptureSettingsScreen
+import helium314.keyboard.settings.screens.ClipboardDataSettingsScreen
+import helium314.keyboard.settings.screens.ClipboardExpansionSettingsScreen
+import helium314.keyboard.settings.screens.FeatureSetupScreen
+import helium314.keyboard.clipboard.manager.ClipboardManagerActivity
+import android.content.Intent
+import helium314.keyboard.latin.R
+import androidx.compose.ui.res.stringResource
 import helium314.keyboard.settings.screens.AdvancedSettingsScreen
 import helium314.keyboard.settings.screens.AppearanceScreen
 import helium314.keyboard.settings.screens.ColorsScreen
@@ -46,6 +58,7 @@ fun SettingsNavHost(
     onClickBack: () -> Unit,
     startDestination: String? = null,
 ) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val dir = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val target = SettingsDestination.navTarget.collectAsState()
@@ -70,6 +83,8 @@ fun SettingsNavHost(
             MainSettingsScreen(
                 onClickAbout = { navController.navigate(SettingsDestination.About) },
                 onClickAi = { navController.navigate(SettingsDestination.Ai) },
+                onClickClipboard = { navController.navigate(SettingsDestination.Clipboard) },
+                onClickFeatureSetup = { navController.navigate(SettingsDestination.FeatureSetup) },
                 onClickTextCorrection = { navController.navigate(SettingsDestination.TextCorrection) },
                 onClickPreferences = { navController.navigate(SettingsDestination.Preferences) },
                 onClickToolbar = { navController.navigate(SettingsDestination.Toolbar) },
@@ -86,7 +101,48 @@ fun SettingsNavHost(
         composable(SettingsDestination.About) {
             AboutScreen(onClickBack = ::goBack)
         }
-        composable(SettingsDestination.Ai) { AiSettingsScreen(onClickBack = ::goBack) }
+        composable(SettingsDestination.Ai) {
+            AiOverviewScreen(
+                onProvider = { navController.navigate(SettingsDestination.AiProvider) },
+                onCommands = { navController.navigate(SettingsDestination.AiCommands) },
+                onPrivacy = { navController.navigate(SettingsDestination.AiPrivacy) },
+                onAdvanced = { navController.navigate(SettingsDestination.AiAdvanced) },
+                onBack = ::goBack,
+            )
+        }
+        composable(SettingsDestination.AiProvider) { AiProviderSetupScreen(onBack = ::goBack) }
+        composable(SettingsDestination.AiCommands) { AiAdvancedSettingsScreen(AiSettingsSection.COMMANDS, ::goBack) }
+        composable(SettingsDestination.AiPrivacy) { AiAdvancedSettingsScreen(AiSettingsSection.PRIVACY, ::goBack) }
+        composable(SettingsDestination.AiAdvanced) { AiAdvancedSettingsScreen(AiSettingsSection.ADVANCED, ::goBack) }
+        composable(SettingsDestination.Clipboard) {
+            ClipboardOverviewScreen(
+                onOpenManager = { context.startActivity(Intent(context, ClipboardManagerActivity::class.java)) },
+                onExpansion = { navController.navigate(SettingsDestination.ClipboardExpansion) },
+                onCapture = { navController.navigate(SettingsDestination.ClipboardCapture) },
+                onData = { navController.navigate(SettingsDestination.ClipboardData) },
+                onBack = ::goBack,
+            )
+        }
+        composable(SettingsDestination.ClipboardExpansion) {
+            ClipboardExpansionSettingsScreen(::goBack)
+        }
+        composable(SettingsDestination.ClipboardCapture) {
+            ClipboardCaptureSettingsScreen(::goBack)
+        }
+        composable(SettingsDestination.ClipboardData) {
+            ClipboardDataSettingsScreen(
+                onOpenManager = { context.startActivity(Intent(context, ClipboardManagerActivity::class.java)) },
+                onBack = ::goBack,
+            )
+        }
+        composable(SettingsDestination.FeatureSetup) {
+            FeatureSetupScreen(
+                onAi = { navController.navigate(SettingsDestination.Ai) },
+                onClipboard = { navController.navigate(SettingsDestination.Clipboard) },
+                onDone = { navController.popBackStack(SettingsDestination.Settings, false) },
+                onBack = ::goBack,
+            )
+        }
         composable(SettingsDestination.TextCorrection) {
             TextCorrectionScreen(onClickBack = ::goBack)
         }
@@ -151,6 +207,15 @@ object SettingsDestination {
     const val Settings = "settings"
     const val About = "about"
     const val Ai = "ai"
+    const val AiProvider = "ai/provider"
+    const val AiCommands = "ai/commands"
+    const val AiPrivacy = "ai/privacy"
+    const val AiAdvanced = "ai/advanced"
+    const val Clipboard = "clipboard"
+    const val ClipboardExpansion = "clipboard/expansion"
+    const val ClipboardCapture = "clipboard/capture"
+    const val ClipboardData = "clipboard/data"
+    const val FeatureSetup = "feature_setup"
     const val TextCorrection = "text_correction"
     const val Preferences = "preferences"
     const val Toolbar = "toolbar"

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import helium314.keyboard.ai.*
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.common.ProductIdentity
 import helium314.keyboard.latin.utils.BackButton
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.settings.filePicker
@@ -24,7 +25,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AiSettingsScreen(onClickBack: () -> Unit) {
+fun AiAdvancedSettingsScreen(section: AiSettingsSection, onClickBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = context.prefs()
     val secrets = remember { AiKeyStore(context) }
@@ -67,8 +68,14 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
         context.contentResolver.openOutputStream(uri)?.use { it.write(AiConfigTransfer.export(context).toByteArray()) } ?: error("Empty file")
     }.onSuccess { status = exportSuccess }.onFailure { status = exportFailed } }
 
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.ai_settings_title)) }, navigationIcon = { BackButton(onClickBack) }) }) { padding ->
+    val screenTitle = stringResource(when (section) {
+        AiSettingsSection.COMMANDS -> R.string.ai_commands_route_title
+        AiSettingsSection.PRIVACY -> R.string.ai_privacy_route_title
+        AiSettingsSection.ADVANCED -> R.string.ai_advanced_route_title
+    })
+    Scaffold(topBar = { TopAppBar(title = { Text(screenTitle) }, navigationIcon = { BackButton(onClickBack) }) }) { padding ->
         Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (section == AiSettingsSection.PRIVACY) {
             Text(stringResource(R.string.ai_byok_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ai_privacy_summary))
             Row { Checkbox(consent, { consent = it; prefs.edit { putBoolean("ai_remote_consent", it) } }); Text(stringResource(R.string.ai_consent_label), Modifier.padding(top = 12.dp)) }
@@ -98,6 +105,33 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                 OutlinedTextField(timeout, { timeout = it.filter(Char::isDigit) }, label = { Text(stringResource(R.string.ai_timeout_seconds)) }, modifier = Modifier.weight(1f))
                 OutlinedTextField(dailyCap, { dailyCap = it.filter(Char::isDigit) }, label = { Text(stringResource(R.string.ai_daily_cap)) }, modifier = Modifier.weight(1f))
             }
+            Button(onClick = {
+                val safeLimits = AiUsageLimits(
+                    maxInput.toIntOrNull() ?: 4000,
+                    maxOutput.toIntOrNull() ?: 512,
+                    timeout.toIntOrNull() ?: 45,
+                    dailyCap.toIntOrNull() ?: 50,
+                ).normalized()
+                maxInput = safeLimits.maxInputChars.toString()
+                maxOutput = safeLimits.maxOutputTokens.toString()
+                timeout = safeLimits.timeoutSeconds.toString()
+                dailyCap = safeLimits.dailyCap.toString()
+                fun normalized(value: String) = value.split(',').map(String::trim).filter(String::isNotBlank).joinToString(",")
+                prefs.edit {
+                    putString("ai_denied_packages", normalized(deniedPackages))
+                    putString("ai_allowed_packages", normalized(allowedPackages))
+                    putString("ai_app_list_mode", appListMode.name)
+                    putBoolean("ai_confirm_transmission", confirmTransmission)
+                    putInt("ai_max_input_chars", safeLimits.maxInputChars)
+                    putInt("ai_max_output_tokens", safeLimits.maxOutputTokens)
+                    putInt("ai_request_timeout_seconds", safeLimits.timeoutSeconds)
+                    putInt("ai_daily_cap", safeLimits.dailyCap)
+                }
+                status = context.getString(R.string.ai_status_saved)
+            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ai_save)) }
+            status?.let { Text(it) }
+            }
+            if (section == AiSettingsSection.ADVANCED) {
             ProviderPicker(provider) { provider = it; model = prefs.getString("ai_model_${it.name}", it.defaultModel)!!; baseUrl = prefs.getString("ai_url_${it.name}", it.defaultBaseUrl)!!; apiKey = secrets.get(it).orEmpty() }
             Text(if (provider == AiProvider.LOCAL) stringResource(R.string.ai_local_capabilities) else stringResource(R.string.ai_provider_remote_notice))
             Text(stringResource(R.string.ai_profile_title), style = MaterialTheme.typography.titleSmall)
@@ -140,6 +174,8 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                 TextButton(onClick = { secrets.remove(provider); apiKey = ""; status = context.getString(R.string.ai_status_key_removed) }) { Text(stringResource(R.string.ai_remove_key)) }
             }
             status?.let { Text(it) }
+            }
+            if (section == AiSettingsSection.COMMANDS) {
             HorizontalDivider()
             Text(stringResource(R.string.ai_builtin_commands), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ai_commands_explanation))
@@ -157,6 +193,8 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
                     } })
             }
             OutlinedButton(onClick = { commands = AiCommandCrud.defaults(); commandStore.save(commands) }) { Text(stringResource(R.string.ai_reset_commands)) }
+            }
+            if (section == AiSettingsSection.ADVANCED) {
             HorizontalDivider()
             Text(stringResource(R.string.ai_tools_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ai_tools_summary))
@@ -183,13 +221,13 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
             Text(stringResource(R.string.ai_transfer_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ai_transfer_summary))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { exportPicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "heliboard-ai-config.json")) }) { Text(stringResource(R.string.ai_export)) }
+                OutlinedButton(onClick = { exportPicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, ProductIdentity.AI_CONFIG_EXPORT_FILENAME)) }) { Text(stringResource(R.string.ai_export)) }
                 OutlinedButton(onClick = { importPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")) }) { Text(stringResource(R.string.ai_import)) }
             }
             HorizontalDivider()
             Text(stringResource(R.string.ai_before_using_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.ai_before_using_summary))
-            RootClipboardSettingsSection()
+            }
         }
     }
     if (showCommandDialog) CommandEditorDialog(commands.getOrNull(editingIndex ?: -1), commands, onDismiss = { showCommandDialog = false }) { value ->
@@ -218,6 +256,8 @@ fun AiSettingsScreen(onClickBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { pendingImport = null }) { Text(stringResource(R.string.ai_cancel)) } })
     }
 }
+
+enum class AiSettingsSection { COMMANDS, PRIVACY, ADVANCED }
 
 @Composable private fun CommandEditorDialog(initial: StoredPromptCommand?, commands: List<StoredPromptCommand>, onDismiss: () -> Unit, onSave: (StoredPromptCommand) -> Unit) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }; var trigger by remember { mutableStateOf(initial?.trigger.orEmpty()) }

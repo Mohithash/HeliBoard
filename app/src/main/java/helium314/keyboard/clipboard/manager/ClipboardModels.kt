@@ -2,6 +2,7 @@
 package helium314.keyboard.clipboard.manager
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 enum class ClipboardItemKind { CLIP, SNIPPET }
@@ -42,6 +43,13 @@ data class ClipboardItem(
     val useCount: Long = 0,
     val sourcePackage: String? = null,
     val state: ClipboardItemState = ClipboardItemState.ACTIVE,
+    /** Attachment reference owned by the keyboard's established clipboard store. */
+    @Transient val legacyAttachment: LegacyClipboardAttachment? = null,
+)
+
+data class LegacyClipboardAttachment(
+    val fileName: String,
+    val mimeTypes: List<String>,
 )
 
 data class ClipboardQuery(

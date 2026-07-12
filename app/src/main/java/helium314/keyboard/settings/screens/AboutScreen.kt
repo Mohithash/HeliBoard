@@ -62,7 +62,7 @@ fun AboutScreen(
     )
     SearchSettingsScreen(
         onClickBack = onClickBack,
-        title = stringResource(R.string.settings_screen_about),
+        title = stringResource(R.string.heliboard_plus_about_name),
         settings = items
     )
 }
@@ -94,7 +94,7 @@ fun createAboutSettings(context: Context) = listOf(
             icon = R.drawable.ic_settings_about
         )
     },
-    Setting(context, SettingsWithoutKey.LICENSE, R.string.license, R.string.gnu_gpl) {
+    Setting(context, SettingsWithoutKey.LICENSE, R.string.license, R.string.heliboard_plus_license_summary) {
         val ctx = LocalContext.current
         Preference(
             name = it.title,
@@ -132,7 +132,7 @@ fun createAboutSettings(context: Context) = listOf(
             icon = R.drawable.ic_settings_about_hidden_features
         )
     },
-    Setting(context, SettingsWithoutKey.GITHUB_WIKI, R.string.about_wiki_link, R.string.about_wiki_link_description) {
+    Setting(context, SettingsWithoutKey.GITHUB_WIKI, R.string.heliboard_upstream_wiki_name, R.string.heliboard_upstream_wiki_summary) {
         val ctx = LocalContext.current
         Preference(
             name = it.title,
@@ -146,7 +146,7 @@ fun createAboutSettings(context: Context) = listOf(
             icon = R.drawable.ic_settings_about_wiki
         )
     },
-    Setting(context, SettingsWithoutKey.COMMUNITY_LINKS, R.string.about_community_links, R.string.about_community_links_description) {
+    Setting(context, SettingsWithoutKey.COMMUNITY_LINKS, R.string.heliboard_upstream_community_name, R.string.heliboard_upstream_community_summary) {
         val ctx = LocalContext.current
         Preference(
             name = it.title,
@@ -160,7 +160,7 @@ fun createAboutSettings(context: Context) = listOf(
             icon = R.drawable.ic_link
         )
      },
-    Setting(context, SettingsWithoutKey.GITHUB, R.string.about_github_link) {
+    Setting(context, SettingsWithoutKey.GITHUB, R.string.heliboard_plus_source_name, R.string.heliboard_plus_source_summary) {
         val ctx = LocalContext.current
         Preference(
             name = it.title,

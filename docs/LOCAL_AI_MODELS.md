@@ -1,6 +1,6 @@
 # Local AI model policy
 
-HeliBoard does not bundle a generative model in this phase. Calling deterministic text utilities
+HeliBoard+ does not bundle a generative model in this phase. Calling deterministic text utilities
 "AI grammar" would be misleading, while bundling an arbitrary model would materially increase APK
 size and may violate a model's redistribution, attribution, or acceptable-use terms.
 
@@ -29,7 +29,7 @@ Before enabling a model, future runtime work must also:
 2. verify SHA-256 before moving bytes into app-private storage;
 3. validate tensor/tokenizer/runtime compatibility;
 4. keep inference offline and bounded for memory, threads, and generation length;
-5. clearly separate model attribution from HeliBoard's GPL-3.0-only application license;
+5. clearly separate model attribution from HeliBoard+'s GPL-3.0-only application license;
 6. support removal of all model files from settings.
 
 No model license should be inferred from a repository name or file extension. Only metadata reviewed

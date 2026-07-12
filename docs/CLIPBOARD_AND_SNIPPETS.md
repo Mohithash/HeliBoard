@@ -1,6 +1,6 @@
 # Clipboard and snippets
 
-HeliBoard's clipboard manager is an independently designed, local clipboard-history and text-expansion system. No Texpand or Typing Hero source code is used.
+HeliBoard+'s clipboard manager is an independently designed, local clipboard-history and text-expansion system. No Texpand or Typing Hero source code is used.
 
 ## Storage and privacy
 

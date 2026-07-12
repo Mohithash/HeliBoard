@@ -103,7 +103,7 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                         Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
                             Column(Modifier.padding(innerPadding)) {
                                 TopAppBar(
-                                    title = { Text(stringResource(R.string.android_spell_checker_settings)) },
+                                    title = { Text(stringResource(R.string.heliboard_plus_spell_checker_settings_name)) },
                                     windowInsets = WindowInsets(0),
                                     navigationIcon = {
                                         BackButton { this@SettingsActivity.finish() }

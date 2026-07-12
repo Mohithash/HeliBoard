@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.core.database.getStringOrNull
+import helium314.keyboard.clipboard.manager.ClipboardRepositoryProvider
 import helium314.keyboard.latin.ClipboardHistoryEntry
 import helium314.keyboard.latin.common.FileUtils
 import helium314.keyboard.latin.settings.Defaults
@@ -133,6 +134,7 @@ class ClipboardDao private constructor(private val db: Database) {
         cache.add(entry)
         cache.sort()
         listener?.onClipInserted(cache.indexOf(entry))
+        mirror(entry)
     }
 
     private fun updateTimestampAt(index: Int, timestamp: Long) {
@@ -143,6 +145,7 @@ class ClipboardDao private constructor(private val db: Database) {
         val cv = ContentValues(1)
         cv.put(COLUMN_TIMESTAMP, timestamp)
         db.writableDatabase.update(TABLE, cv, "$COLUMN_ID = ${entry.id}", null)
+        mirror(entry)
     }
 
     fun isPinned(index: Int) = cache[index].isPinned
@@ -151,7 +154,7 @@ class ClipboardDao private constructor(private val db: Database) {
 
     fun get(id: Long) = cache.first { it.id == id }
 
-    fun getAll(): List<ClipboardHistoryEntry> = cache
+    fun getAll(): List<ClipboardHistoryEntry> = synchronized(this) { cache.toList() }
 
     fun count() = cache.size
 
@@ -173,6 +176,7 @@ class ClipboardDao private constructor(private val db: Database) {
         cv.put(COLUMN_PINNED, entry.isPinned)
         cv.put(COLUMN_TIMESTAMP, entry.timeStamp)
         db.writableDatabase.update(TABLE, cv, "$COLUMN_ID = ${entry.id}", null)
+        mirror(entry)
     }
 
     // RecyclerView initiates this, so we don't call listener (or we'll get an IndexOutOfRangeException from RecyclerView)
@@ -185,6 +189,7 @@ class ClipboardDao private constructor(private val db: Database) {
         cache.removeAll(entries)
         db.writableDatabase.delete(TABLE, "$COLUMN_ID IN (${entries.joinToString(",") { it.id.toString() }})", null)
         entries.forEach { if (it.filename != null) File(clipFilesDir, it.filename).delete() }
+        applicationContext?.let { ClipboardRepositoryProvider.mirrorLegacyDelete(it, entries) }
     }
 
     fun clearOldClips(now: Boolean = false) {
@@ -215,9 +220,16 @@ class ClipboardDao private constructor(private val db: Database) {
 
     fun clear() {
         if (count() == 0) return
+        val removed = cache.toList()
+        val removedCount = removed.size
         cache.clear()
-        listener?.onClipsRemoved(0, count())
+        listener?.onClipsRemoved(0, removedCount)
         db.writableDatabase.delete(TABLE, null, null)
+        applicationContext?.let { ClipboardRepositoryProvider.mirrorLegacyDelete(it, removed) }
+    }
+
+    private fun mirror(entry: ClipboardHistoryEntry) {
+        applicationContext?.let { ClipboardRepositoryProvider.mirrorLegacyWrite(it, entry) }
     }
 
     fun cleanupFiles(prefs: SharedPreferences) {
@@ -270,11 +282,13 @@ class ClipboardDao private constructor(private val db: Database) {
         const val ADD_MIME_TYPE_COLUMN = "ALTER TABLE $TABLE ADD COLUMN $COLUMN_MIME_TYPE TEXT"
 
         private var instance: ClipboardDao? = null
+        private var applicationContext: Context? = null
         lateinit var clipFilesDir: File
             private set
 
         /** Returns the instance or creates a new one. Returns null if instance can't be created (e.g. no access to db due to device being locked) */
         fun getInstance(context: Context): ClipboardDao? {
+            applicationContext = context.applicationContext
             if (instance == null)
                 try {
                     instance = ClipboardDao(Database.getInstance(context))
