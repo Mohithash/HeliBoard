@@ -14,6 +14,22 @@ enum class ClipboardItemState { ACTIVE, ARCHIVED, TRASHED }
 enum class TemplateSelectionMode { ASK, FIRST, RANDOM, SEQUENTIAL }
 
 @Serializable
+enum class SnippetFieldType { TEXT, MULTILINE, NUMBER, DATE, CHOICE, CHECKBOX }
+
+/** A saved form definition. Runtime answers are deliberately never stored in clipboard items. */
+@Serializable
+data class SnippetFormField(
+    val id: String,
+    val label: String,
+    val type: SnippetFieldType = SnippetFieldType.TEXT,
+    val required: Boolean = false,
+    val defaultValue: String? = null,
+    val choices: List<String> = emptyList(),
+    val minNumber: Double? = null,
+    val maxNumber: Double? = null,
+)
+
+@Serializable
 data class ClipboardFolder(
     val id: String,
     val name: String,
@@ -32,6 +48,7 @@ data class ClipboardItem(
     val shortcutCaseSensitive: Boolean = true,
     val shortcutWordBoundary: Boolean = true,
     val templateMode: TemplateSelectionMode = TemplateSelectionMode.FIRST,
+    val formFields: List<SnippetFormField> = emptyList(),
     val categoryId: String? = null,
     val color: Long? = null,
     val tags: Set<String> = emptySet(),

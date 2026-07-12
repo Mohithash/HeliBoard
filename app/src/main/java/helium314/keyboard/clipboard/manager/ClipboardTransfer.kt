@@ -63,6 +63,7 @@ class ClipboardTransfer(private val repository: ClipboardRepository) {
                 "Invalid templates"
             }
             require(item.tags.size <= MAX_TAGS && item.tags.all { it.length <= 50 }) { "Invalid tags" }
+            require(SnippetFormValidator.validateSchema(item.formFields).isEmpty()) { "Invalid form schema" }
             item.categoryId?.let { require(it in categoryIds) { "Unknown category" } }
             if (item.kind == ClipboardItemKind.SNIPPET) {
                 require(ShortcutValidator.error(item.shortcut) { null } == null) { "Invalid shortcut" }

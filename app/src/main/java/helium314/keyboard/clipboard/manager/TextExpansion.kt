@@ -59,9 +59,10 @@ class TemplateResolver(
     private val date: () -> LocalDate = LocalDate::now,
     private val time: () -> LocalTime = LocalTime::now,
 ) {
-    fun resolve(template: String): ResolvedTemplate = resolve(template, emptySet(), 0)
+    fun resolve(template: String, context: TemplateResolutionContext = TemplateResolutionContext()): ResolvedTemplate =
+        resolve(template, emptySet(), 0, context)
 
-    private fun resolve(template: String, visited: Set<String>, depth: Int): ResolvedTemplate {
+    private fun resolve(template: String, visited: Set<String>, depth: Int, context: TemplateResolutionContext): ResolvedTemplate {
         require(depth <= MAX_REFERENCE_DEPTH) { "Snippet reference depth exceeded" }
         val output = StringBuilder()
         var cursor: Int? = null
@@ -79,12 +80,12 @@ class TemplateResolver(
                         require(key.isNotEmpty() && key !in visited) { "Snippet reference cycle" }
                         val item = snippetLookup(key) ?: error("Unknown snippet reference: $key")
                         val nestedTemplate = chooseTemplate(item)
-                        val nested = resolve(nestedTemplate, visited + key, depth + 1)
+                        val nested = resolve(nestedTemplate, visited + key, depth + 1, context)
                         val base = output.length
                         output.append(nested.text)
                         if (cursor == null && nested.cursor < nested.text.length) cursor = base + nested.cursor
                     }
-                    else -> output.append(match.value)
+                    else -> output.append(RichTemplateVariables.resolve(token, context, date(), time()) ?: match.value)
                 }
             }
             position = match.range.last + 1

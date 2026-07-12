@@ -23,6 +23,7 @@ import java.util.UUID
 private data class EncryptedItemContent(
     val text: String,
     val templates: List<String>,
+    val formFields: List<SnippetFormField> = emptyList(),
     val legacyAttachment: EncryptedLegacyAttachment? = null,
 )
 
@@ -396,6 +397,7 @@ class SqliteClipboardRepository(
             shortcut = c.getString(idx("shortcut")), shortcutCaseSensitive = c.getInt(idx("case_sensitive")) != 0,
             shortcutWordBoundary = c.getInt(idx("word_boundary")) != 0,
             templateMode = TemplateSelectionMode.valueOf(c.getString(idx("template_mode"))),
+            formFields = content.formFields,
             categoryId = c.getString(idx("category_id")), color = if (c.isNull(idx("color"))) null else c.getLong(idx("color")),
             tags = decodeTags(c.getString(idx("tags"))), pinned = c.getInt(idx("pinned")) != 0,
             favorite = c.getInt(idx("favorite")) != 0, createdAt = c.getLong(idx("created_at")),
@@ -410,6 +412,7 @@ class SqliteClipboardRepository(
         val content = EncryptedItemContent(
             item.text,
             item.templates.ifEmpty { listOf(item.text) },
+            item.formFields,
             item.legacyAttachment?.let { EncryptedLegacyAttachment(it.fileName, it.mimeTypes) },
         )
         val cv = ContentValues().apply {
@@ -429,6 +432,9 @@ class SqliteClipboardRepository(
     private fun validateItem(item: ClipboardItem, rejectShortcutConflict: Boolean) {
         require(item.text.length <= 1_000_000 && item.templates.size <= 100)
         require(item.templates.all { it.length <= 1_000_000 })
+        require(SnippetFormValidator.validateSchema(item.formFields).isEmpty()) {
+            SnippetFormValidator.validateSchema(item.formFields).joinToString("; ")
+        }
         if (item.kind == ClipboardItemKind.SNIPPET) {
             val error = ShortcutValidator.error(item.shortcut, item.id) { findByShortcut(it, false) }
             if (rejectShortcutConflict) require(error == null) { error.orEmpty() }

@@ -5,10 +5,16 @@ package helium314.keyboard.keyboard.clipboard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.app.AlertDialog
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -39,6 +45,11 @@ import helium314.keyboard.latin.utils.getCodeForToolbarKeyLongClick
 import helium314.keyboard.latin.utils.getEnabledClipboardToolbarKeys
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.setToolbarButtonsActivatedStateOnPrefChange
+import helium314.keyboard.clipboard.manager.ClipboardItem
+import helium314.keyboard.clipboard.manager.ClipboardRepository
+import helium314.keyboard.clipboard.manager.ClipboardRepositoryProvider
+import helium314.keyboard.clipboard.manager.SnippetBrowser
+import helium314.keyboard.clipboard.manager.SnippetBrowserFilter
 
 @SuppressLint("CustomViewStyleable")
 class ClipboardHistoryView @JvmOverloads constructor(
@@ -57,6 +68,14 @@ class ClipboardHistoryView @JvmOverloads constructor(
     private lateinit var placeholderView: TextView
     private val toolbarKeys = mutableListOf<ImageButton>()
     private lateinit var clipboardAdapter: ClipboardAdapter
+    private lateinit var snippetAdapter: SnippetKeyboardAdapter
+    private var repository: ClipboardRepository? = null
+    private var snippetMode = false
+    private var snippetFilter = SnippetBrowserFilter()
+    private var snippetItems: List<ClipboardItem> = emptyList()
+    private lateinit var browserSearch: EditText
+    private lateinit var suggestionRow: LinearLayout
+    private lateinit var suggestionScroll: HorizontalScrollView
 
     lateinit var keyboardActionListener: KeyboardActionListener
     private lateinit var clipboardHistoryManager: ClipboardHistoryManager
@@ -100,6 +119,25 @@ class ClipboardHistoryView @JvmOverloads constructor(
             persistentDrawingCache = PERSISTENT_NO_CACHE
             clipboardLayoutParams.setListProperties(this)
             placeholderView = this@ClipboardHistoryView.placeholderView
+        }
+        snippetAdapter = SnippetKeyboardAdapter { id ->
+            if (keyboardActionListener.onSnippetInput(id) && Settings.getValues().mAlphaAfterClipHistoryEntry) {
+                keyboardActionListener.onCodeInput(KeyCode.ALPHA, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
+            }
+        }
+        findViewById<Button>(R.id.snippet_browser_history).setOnClickListener { showHistory() }
+        findViewById<Button>(R.id.snippet_browser_snippets).setOnClickListener { showSnippets() }
+        findViewById<Button>(R.id.snippet_browser_filter).setOnClickListener { showSnippetFilter() }
+        suggestionRow = findViewById(R.id.snippet_suggestions)
+        suggestionScroll = findViewById(R.id.snippet_suggestions_scroll)
+        browserSearch = findViewById<EditText>(R.id.snippet_browser_search).apply {
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (snippetMode) { snippetFilter = snippetFilter.copy(query = s?.toString().orEmpty()); reloadSnippets() }
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
         }
         val clipboardStrip = KeyboardSwitcher.getInstance().clipboardStrip
         toolbarKeys.forEach {
@@ -153,6 +191,10 @@ class ClipboardHistoryView @JvmOverloads constructor(
         historyManager.prepareClipboardHistory()
         historyManager.setHistoryChangeListener(this)
         clipboardAdapter.clipboardHistoryManager = historyManager
+        repository?.close()
+        repository = runCatching { ClipboardRepositoryProvider.open(context) }.getOrNull()
+        snippetMode = false
+        browserSearch.setText("")
 
         val params = KeyDrawParams()
         params.updateParams(clipboardLayoutParams.bottomRowKeyboardHeight, keyVisualAttr)
@@ -195,6 +237,9 @@ class ClipboardHistoryView @JvmOverloads constructor(
         clipboardRecyclerView.adapter = null
         clipboardHistoryManager.setHistoryChangeListener(null)
         clipboardAdapter.clipboardHistoryManager = null
+        repository?.close(); repository = null
+        snippetMode = false
+        suggestionRow.removeAllViews(); suggestionScroll.visibility = View.GONE
     }
 
     override fun onClick(view: View) {
@@ -265,5 +310,67 @@ class ClipboardHistoryView @JvmOverloads constructor(
             clipboardHistoryManager.sortHistoryEntries()
             clipboardAdapter.notifyDataSetChanged()
         }
+    }
+
+    private fun showHistory() {
+        snippetMode = false
+        suggestionRow.removeAllViews(); suggestionScroll.visibility = View.GONE
+        placeholderView.setText(R.string.clipboard_browser_empty)
+        clipboardRecyclerView.adapter = clipboardAdapter
+    }
+
+    private fun showSnippets() {
+        snippetMode = true
+        placeholderView.setText(R.string.clipboard_browser_empty_snippets)
+        clipboardRecyclerView.adapter = snippetAdapter
+        reloadSnippets()
+    }
+
+    private fun reloadSnippets() {
+        val repo = repository ?: return
+        snippetItems = runCatching { SnippetBrowser.load(repo, snippetFilter) }.getOrDefault(emptyList())
+        snippetAdapter.items = snippetItems
+        renderSuggestions()
+    }
+
+    private fun renderSuggestions() {
+        suggestionRow.removeAllViews()
+        val suggestions = SnippetBrowser.shortcutSuggestions(snippetItems, browserSearch.text.toString())
+        suggestions.forEach { item ->
+            suggestionRow.addView(Button(context).apply {
+                text = item.shortcut ?: item.title
+                contentDescription = context.getString(R.string.clipboard_browser_suggestion_description, text)
+                setOnClickListener { keyboardActionListener.onSnippetInput(item.id) }
+            })
+        }
+        suggestionScroll.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** One reviewed filter at a time keeps the compact keyboard browser usable on narrow phones. */
+    private fun showSnippetFilter() {
+        val repo = repository ?: return
+        val categories = runCatching { repo.categories() }.getOrDefault(emptyList())
+        val tags = snippetItems.flatMap { it.tags }.distinct().sorted().take(30)
+        val colors = snippetItems.mapNotNull { it.color }.distinct().take(12)
+        val labels = buildList {
+            add(context.getString(R.string.root_clipboard_all))
+            add(context.getString(R.string.clipboard_tab_favorites))
+            add(context.getString(R.string.clipboard_sort_recent))
+            categories.forEach { add(context.getString(R.string.clipboard_browser_folder_filter, it.name)) }
+            tags.forEach { add(context.getString(R.string.clipboard_browser_tag_filter, it)) }
+            colors.forEachIndexed { index, _ -> add(context.getString(R.string.clipboard_color_choice, index + 1)) }
+        }
+        AlertDialog.Builder(context).setTitle(R.string.clipboard_browser_filter)
+            .setItems(labels.toTypedArray()) { _, selected ->
+                snippetFilter = when {
+                    selected == 0 -> SnippetBrowserFilter(query = browserSearch.text.toString())
+                    selected == 1 -> SnippetBrowserFilter(query = browserSearch.text.toString(), favoritesOnly = true)
+                    selected == 2 -> SnippetBrowserFilter(query = browserSearch.text.toString(), recentOnly = true)
+                    selected < 3 + categories.size -> SnippetBrowserFilter(query = browserSearch.text.toString(), categoryId = categories[selected - 3].id)
+                    selected < 3 + categories.size + tags.size -> SnippetBrowserFilter(query = browserSearch.text.toString(), tags = setOf(tags[selected - 3 - categories.size]))
+                    else -> SnippetBrowserFilter(query = browserSearch.text.toString(), color = colors[selected - 3 - categories.size - tags.size])
+                }
+                reloadSnippets()
+            }.show()
     }
 }
