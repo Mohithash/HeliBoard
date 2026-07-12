@@ -1446,7 +1446,7 @@ New dictionary:
      string will probably be removed once data gathering is finished (end of 2026 latest) -->
     <string name="gesture_data_swipe_o_scope">Tool for visualizing gesture data: &lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
 
-    <string name="ai_local_capabilities">Local mode keeps text on this device. It currently provides language/script detection, Latin transliteration, bullets, checklists, entity extraction, and extractive summaries. Grammar, rewriting, and translation require a compatible model runtime that is not bundled.</string>
+    <string name="ai_local_capabilities">Local mode keeps text on this device. Deterministic tools work immediately. Grammar, rewriting, generative summaries, translation, replies, and explanations require a compatible model package that you import; no model is bundled.</string>
     <string name="ai_provider_remote_notice">This provider can transmit requested text. Previewed consent and app privacy rules still apply.</string>
     <string name="ai_profile_title">Provider profile</string>
     <string name="ai_cloud_fallback">Allow explicit cloud fallback when a local provider cannot perform an action</string>
@@ -1506,7 +1506,7 @@ New dictionary:
     <string name="feature_setup_title">Choose what to set up</string>
     <string name="feature_setup_intro">Start with either feature. You can return here from Settings at any time.</string>
     <string name="feature_setup_clipboard_summary">Save reusable text and expand a shortcut such as ;email. Your clips stay encrypted on this device.</string>
-    <string name="feature_setup_ai_summary">Use basic offline text tools, or connect your own cloud provider later. Cloud text is sent only after confirmation.</string>
+    <string name="feature_setup_ai_summary">Use deterministic offline tools, import an optional on-device model, or connect your own cloud provider. Cloud text is sent only after confirmation.</string>
     <string name="feature_setup_safety">The guide never enables root access, cloud requests, or cloud fallback by itself.</string>
     <string name="feature_setup_create_sample">Create sample ;email shortcut</string>
     <string name="feature_setup_sample_email_title">My email</string>
@@ -1533,12 +1533,12 @@ New dictionary:
     <string name="ai_feature_honesty">Local currently provides deterministic basic text tools only. It does not include an offline generative model. Cloud and LAN providers can stream into the inline keyboard panel.</string>
     <string name="ai_provider_setup_intro">Local is the safest starting point. Cloud providers may charge your account and process text under their own privacy policy.</string>
     <string name="ai_provider_local_recommended">Local (recommended)</string>
-    <string name="ai_provider_local_summary">Private and offline · basic tools only</string>
+    <string name="ai_provider_local_summary">Private and offline · optional imported model</string>
     <string name="ai_provider_cloud_summary">Generative features · your provider account and API usage</string>
     <string name="ai_provider_compatible">OpenAI-compatible</string>
     <string name="ai_provider_compatible_summary">Advanced: connect a compatible HTTPS server</string>
     <string name="ai_provider_ollama_summary">Advanced: connect a model running on your device or LAN</string>
-    <string name="ai_local_honest_description">Local keeps all text on this device and needs no API key or network. It provides deterministic formatting, extraction, transliteration, language detection, and extractive summaries. It does not include a generative model for grammar rewriting or translation.</string>
+    <string name="ai_local_honest_description">Local keeps all text on this device and needs no API key or network. Deterministic formatting, extraction, transliteration, language detection, and extractive summaries work without a model. Generative actions need a compatible model package you import. Models can be large and no weights are bundled.</string>
     <string name="ai_cloud_privacy_notice">Cloud requests can expose the text you approve to the selected provider and may cost money.</string>
     <string name="ai_create_key">Create a %1$s API key</string>
     <string name="ai_key_storage_explanation">Stored encrypted with Android Keystore. Keys are never included in exports. HeliBoard+ cannot recover a removed key.</string>
@@ -1614,6 +1614,42 @@ New dictionary:
     <string name="clipboard_import_policy_replace">Replace conflicts</string>
     <string name="clipboard_import_policy_rename">Keep both and rename</string>
     <string name="clipboard_main_status">Shortcuts %1$s · background capture %2$s</string>
+    <string name="local_models_title">On-device models</string>
+    <string name="local_models_route_summary">Import and manage an optional local language model. No model or copyrighted weights are bundled.</string>
+    <string name="local_models_manage">Manage on-device models</string>
+    <string name="local_models_intro">Local generative writing needs a compatible model package that you obtain or export yourself. Inference stays on this device and never needs an API key or network connection.</string>
+    <string name="local_models_runtime">ExecuTorch %1$s runtime</string>
+    <string name="local_models_backend">Backend: CPU (XNNPACK). Vulkan and QNN are not included in this build.</string>
+    <string name="local_models_abi">Device ABIs: %1$s</string>
+    <string name="local_models_ram">Device RAM: %1$s</string>
+    <string name="local_models_storage_warning">Models can require hundreds of MB or several GB of storage and substantial RAM. A model that imports successfully can still run out of memory.</string>
+    <string name="local_models_import">Import model package files</string>
+    <string name="local_models_import_help">Select one HeliBoard+ JSON manifest, one .pte model, its tokenizer, and every supplemental file together. Import is verified and atomic.</string>
+    <string name="local_models_catalog_empty">Downloads are intentionally unavailable until maintainers review each URL, license, version, and checksum. Importing does not grant rights to model weights.</string>
+    <string name="local_models_none">No model installed</string>
+    <string name="local_models_none_summary">Deterministic offline tools still work. Grammar correction, rewriting, generative summaries, translation, replies, and explanations require a compatible installed model.</string>
+    <string name="local_model_unknown_error">Unknown local model error</string>
+    <string name="local_model_import_failed">Model import failed</string>
+    <string name="local_model_license_title">License: %1$s</string>
+    <string name="local_model_license_ack">I obtained these files lawfully and accept this model license.</string>
+    <string name="local_model_import_confirm">Accept and import</string>
+    <string name="local_model_imported">Imported %1$s</string>
+    <string name="local_model_active">Active</string>
+    <string name="local_model_source">Source: %1$s</string>
+    <string name="local_model_license">License: %1$s</string>
+    <string name="local_model_capabilities">Capabilities: %1$s</string>
+    <string name="local_model_languages">Languages: %1$s</string>
+    <string name="local_model_size">Installed size: %1$s</string>
+    <string name="local_model_checksum">Model SHA-256: %1$s</string>
+    <string name="local_model_technical">Backend: %1$s · minimum RAM: %2$d MB · context: %3$d tokens</string>
+    <string name="local_model_activate">Activate</string>
+    <string name="local_model_activated">Activated %1$s</string>
+    <string name="local_model_verify">Verify</string>
+    <string name="local_model_verified">Every model file passed size and SHA-256 verification.</string>
+    <string name="local_model_benchmark">Benchmark</string>
+    <string name="local_model_benchmark_result">Generation took %1$d ms. Result: %2$s</string>
+    <string name="local_model_delete">Delete model</string>
+    <string name="local_model_deleted">Model files deleted.</string>
     <!-- new strings should go above the section for gesture data gathering -->
     <string name="ai_inline_loading">AI request in progress</string>
     <string name="ai_inline_loading_action">%1$s is loading</string>

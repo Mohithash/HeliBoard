@@ -43,6 +43,7 @@ object FeatureSetupState {
 @Composable
 fun AiOverviewScreen(
     onProvider: () -> Unit,
+    onModels: () -> Unit,
     onCommands: () -> Unit,
     onPrivacy: () -> Unit,
     onAdvanced: () -> Unit,
@@ -66,6 +67,12 @@ fun AiOverviewScreen(
                 description = if (!enabled) stringResource(R.string.ai_status_off) else provider.friendlyName(),
                 onClick = onProvider,
                 icon = R.drawable.ic_settings_correction,
+            ) { NextScreenIcon() }
+            Preference(
+                name = stringResource(R.string.local_models_title),
+                description = stringResource(R.string.local_models_route_summary),
+                onClick = onModels,
+                icon = R.drawable.ic_settings_advanced,
             ) { NextScreenIcon() }
             Preference(
                 name = stringResource(R.string.ai_commands_route_title),
@@ -237,6 +244,9 @@ fun AiProviderSetupScreen(onBack: () -> Unit) {
             }
             if (provider == AiProvider.LOCAL) {
                 Text(stringResource(R.string.ai_local_honest_description), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = { SettingsDestination.navigateTo(SettingsDestination.AiModels) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.local_models_manage))
+                }
             } else {
                 Text(stringResource(R.string.ai_cloud_privacy_notice), color = MaterialTheme.colorScheme.error)
                 provider.keyUrl()?.let { url ->

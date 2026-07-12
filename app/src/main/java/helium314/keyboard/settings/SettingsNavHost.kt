@@ -26,6 +26,7 @@ import helium314.keyboard.settings.screens.ClipboardCaptureSettingsScreen
 import helium314.keyboard.settings.screens.ClipboardDataSettingsScreen
 import helium314.keyboard.settings.screens.ClipboardExpansionSettingsScreen
 import helium314.keyboard.settings.screens.FeatureSetupScreen
+import helium314.keyboard.settings.screens.OnDeviceModelsScreen
 import helium314.keyboard.clipboard.manager.ClipboardManagerActivity
 import android.content.Intent
 import helium314.keyboard.latin.R
@@ -104,6 +105,7 @@ fun SettingsNavHost(
         composable(SettingsDestination.Ai) {
             AiOverviewScreen(
                 onProvider = { navController.navigate(SettingsDestination.AiProvider) },
+                onModels = { navController.navigate(SettingsDestination.AiModels) },
                 onCommands = { navController.navigate(SettingsDestination.AiCommands) },
                 onPrivacy = { navController.navigate(SettingsDestination.AiPrivacy) },
                 onAdvanced = { navController.navigate(SettingsDestination.AiAdvanced) },
@@ -111,6 +113,7 @@ fun SettingsNavHost(
             )
         }
         composable(SettingsDestination.AiProvider) { AiProviderSetupScreen(onBack = ::goBack) }
+        composable(SettingsDestination.AiModels) { OnDeviceModelsScreen(onBack = ::goBack) }
         composable(SettingsDestination.AiCommands) { AiAdvancedSettingsScreen(AiSettingsSection.COMMANDS, ::goBack) }
         composable(SettingsDestination.AiPrivacy) { AiAdvancedSettingsScreen(AiSettingsSection.PRIVACY, ::goBack) }
         composable(SettingsDestination.AiAdvanced) { AiAdvancedSettingsScreen(AiSettingsSection.ADVANCED, ::goBack) }
@@ -208,6 +211,7 @@ object SettingsDestination {
     const val About = "about"
     const val Ai = "ai"
     const val AiProvider = "ai/provider"
+    const val AiModels = "ai/models"
     const val AiCommands = "ai/commands"
     const val AiPrivacy = "ai/privacy"
     const val AiAdvanced = "ai/advanced"

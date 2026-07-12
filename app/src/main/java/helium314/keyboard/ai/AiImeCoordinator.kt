@@ -15,6 +15,7 @@ import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.utils.prefs
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import helium314.keyboard.ai.local.LocalRuntimeProvider
 
 class AiImeCoordinator(private val ime: LatinIME, private val connection: RichInputConnection) {
     private val worker = Executors.newSingleThreadExecutor()
@@ -69,7 +70,10 @@ class AiImeCoordinator(private val ime: LatinIME, private val connection: RichIn
         main.post { ime.hideAiInlinePanel() }
     }
 
-    fun onNewInputSession() = cancel()
+    fun onNewInputSession() {
+        cancel()
+        LocalRuntimeProvider.resetSession()
+    }
 
     private fun tryInvoke() {
         undo = null

@@ -6,4 +6,6 @@
     <exclude domain="device_root" path="no_backup/root_clipboard.enc" />
     <exclude domain="root" path="no_backup/clipboard_manager/" />
     <exclude domain="device_root" path="no_backup/clipboard_manager/" />
+    <exclude domain="root" path="no_backup/on_device_models/" />
+    <exclude domain="device_root" path="no_backup/on_device_models/" />
 </full-backup-content>
