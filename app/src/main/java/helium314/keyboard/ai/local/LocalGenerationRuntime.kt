@@ -215,7 +215,10 @@ object LocalRuntimeProvider : LocalCompletionEngine {
     override fun complete(action: AiActionKind, text: String, maxTokens: Int, onToken: (String) -> Unit): Result<String> {
         require(text.isNotBlank()) { "Input is empty" }
         val active = context?.let { LocalModelStore(it).active() }
-        if (active == null) return deterministic.complete(action, text)
+        if (active == null) {
+            return deterministic.complete(action, text)
+                .onSuccess { result -> if (result.isNotEmpty()) onToken(result) }
+        }
         LocalModelManifestPolicy.runtimeCompatibilityError(
             active.manifest,
             context?.let { LocalModelStore(it).totalMemoryBytes() } ?: 0L,
