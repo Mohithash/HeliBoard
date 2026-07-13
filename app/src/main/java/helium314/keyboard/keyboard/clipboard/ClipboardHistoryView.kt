@@ -3,20 +3,24 @@
 package helium314.keyboard.keyboard.clipboard
 
 import android.annotation.SuppressLint
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.content.Context
 import android.content.SharedPreferences
-import android.app.AlertDialog
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import helium314.keyboard.event.HapticEvent
@@ -76,6 +80,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
     private lateinit var browserSearch: EditText
     private lateinit var suggestionRow: LinearLayout
     private lateinit var suggestionScroll: HorizontalScrollView
+    private var snippetFilterPopup: PopupWindow? = null
 
     lateinit var keyboardActionListener: KeyboardActionListener
     private lateinit var clipboardHistoryManager: ClipboardHistoryManager
@@ -127,7 +132,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
         }
         findViewById<Button>(R.id.snippet_browser_history).setOnClickListener { showHistory() }
         findViewById<Button>(R.id.snippet_browser_snippets).setOnClickListener { showSnippets() }
-        findViewById<Button>(R.id.snippet_browser_filter).setOnClickListener { showSnippetFilter() }
+        findViewById<Button>(R.id.snippet_browser_filter).setOnClickListener { showSnippetFilter(it) }
         suggestionRow = findViewById(R.id.snippet_suggestions)
         suggestionScroll = findViewById(R.id.snippet_suggestions_scroll)
         browserSearch = findViewById<EditText>(R.id.snippet_browser_search).apply {
@@ -234,12 +239,18 @@ class ClipboardHistoryView @JvmOverloads constructor(
 
     fun stopClipboardHistory() {
         if (!this::clipboardAdapter.isInitialized) return
+        dismissSnippetFilterPopup()
         clipboardRecyclerView.adapter = null
         clipboardHistoryManager.setHistoryChangeListener(null)
         clipboardAdapter.clipboardHistoryManager = null
         repository?.close(); repository = null
         snippetMode = false
         suggestionRow.removeAllViews(); suggestionScroll.visibility = View.GONE
+    }
+
+    override fun onDetachedFromWindow() {
+        dismissSnippetFilterPopup()
+        super.onDetachedFromWindow()
     }
 
     override fun onClick(view: View) {
@@ -347,7 +358,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
     }
 
     /** One reviewed filter at a time keeps the compact keyboard browser usable on narrow phones. */
-    private fun showSnippetFilter() {
+    private fun showSnippetFilter(anchor: View) {
         val repo = repository ?: return
         val categories = runCatching { repo.categories() }.getOrDefault(emptyList())
         val tags = snippetItems.flatMap { it.tags }.distinct().sorted().take(30)
@@ -360,17 +371,48 @@ class ClipboardHistoryView @JvmOverloads constructor(
             tags.forEach { add(context.getString(R.string.clipboard_browser_tag_filter, it)) }
             colors.forEachIndexed { index, _ -> add(context.getString(R.string.clipboard_color_choice, index + 1)) }
         }
-        AlertDialog.Builder(context).setTitle(R.string.clipboard_browser_filter)
-            .setItems(labels.toTypedArray()) { _, selected ->
-                snippetFilter = when {
-                    selected == 0 -> SnippetBrowserFilter(query = browserSearch.text.toString())
-                    selected == 1 -> SnippetBrowserFilter(query = browserSearch.text.toString(), favoritesOnly = true)
-                    selected == 2 -> SnippetBrowserFilter(query = browserSearch.text.toString(), recentOnly = true)
-                    selected < 3 + categories.size -> SnippetBrowserFilter(query = browserSearch.text.toString(), categoryId = categories[selected - 3].id)
-                    selected < 3 + categories.size + tags.size -> SnippetBrowserFilter(query = browserSearch.text.toString(), tags = setOf(tags[selected - 3 - categories.size]))
-                    else -> SnippetBrowserFilter(query = browserSearch.text.toString(), color = colors[selected - 3 - categories.size - tags.size])
-                }
-                reloadSnippets()
-            }.show()
+        dismissSnippetFilterPopup()
+        if (!anchor.isAttachedToWindow || anchor.windowToken == null) return
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val popupWidth = maxOf(anchor.width, dp(260))
+            .coerceAtMost(resources.displayMetrics.widthPixels - dp(24))
+            .coerceAtLeast(dp(200))
+        val popupHeight = minOf(dp(320), (resources.displayMetrics.heightPixels * 0.45f).toInt())
+        val listView = ListView(context).apply {
+            adapter = ArrayAdapter(context, android.R.layout.simple_list_item_1, labels)
+            isVerticalScrollBarEnabled = true
+        }
+        val popup = PopupWindow(listView, popupWidth, popupHeight, true).apply {
+            isOutsideTouchable = true
+            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(8).toFloat()
+        }
+        listView.setOnItemClickListener { _, _, selected, _ ->
+            snippetFilter = when {
+                selected == 0 -> SnippetBrowserFilter(query = browserSearch.text.toString())
+                selected == 1 -> SnippetBrowserFilter(query = browserSearch.text.toString(), favoritesOnly = true)
+                selected == 2 -> SnippetBrowserFilter(query = browserSearch.text.toString(), recentOnly = true)
+                selected < 3 + categories.size -> SnippetBrowserFilter(query = browserSearch.text.toString(), categoryId = categories[selected - 3].id)
+                selected < 3 + categories.size + tags.size -> SnippetBrowserFilter(query = browserSearch.text.toString(), tags = setOf(tags[selected - 3 - categories.size]))
+                else -> SnippetBrowserFilter(query = browserSearch.text.toString(), color = colors[selected - 3 - categories.size - tags.size])
+            }
+            popup.dismiss()
+            reloadSnippets()
+        }
+        snippetFilterPopup = popup
+        popup.setOnDismissListener { if (snippetFilterPopup === popup) snippetFilterPopup = null }
+        runCatching { popup.showAsDropDown(anchor) }
+            .onFailure {
+                popup.dismiss()
+                if (snippetFilterPopup === popup) snippetFilterPopup = null
+            }
+    }
+
+    private fun dismissSnippetFilterPopup() {
+        snippetFilterPopup?.dismiss()
+        snippetFilterPopup = null
     }
 }
