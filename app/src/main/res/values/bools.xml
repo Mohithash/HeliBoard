@@ -6,5 +6,7 @@
 <resources>
     <!-- Whether this input method should be used as the default for a locale. Override it
          for supported languages. -->
-    <bool name="im_is_default">false</bool>
+    <!-- Best ROM ships HeliBoard as the sole built-in IME. Mark it as the
+         locale default so a clean install has a usable keyboard immediately. -->
+    <bool name="im_is_default">true</bool>
 </resources>
