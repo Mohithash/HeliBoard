@@ -21,8 +21,13 @@ the system picker crashes on some devices for unknown reasons.
         android:supportsSwitchingToNextInputMethod="true"
         android:supportsInlineSuggestions="true"
         tools:targetApi="r">
+    <!-- Keep this as the single framework-managed subtype, but give Android a
+         real locale so it can select HeliBoard during clean-boot IME fallback. -->
     <subtype android:icon="@drawable/ic_ime_switcher"
+            android:label="@string/subtype_en_US"
             android:imeSubtypeExtraValue="dummy"
+            android:imeSubtypeLocale="en_US"
+            android:languageTag="en-US"
             android:imeSubtypeMode="keyboard"
             android:subtypeId="0x7000000f"
             android:isAsciiCapable="true"
